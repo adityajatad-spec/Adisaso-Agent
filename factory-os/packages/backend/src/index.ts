@@ -15,6 +15,9 @@ import inspectionRouter from "./routes/inspections.js";
 import ncRouter from "./routes/nonConformances.js";
 import materialRouter from "./routes/materials.js";
 import analyticsRouter from "./routes/analytics.js";
+import assetRouter from "./routes/assets.js";
+import toolRouter from "./routes/tools.js";
+import maintenanceRouter from "./routes/maintenance.js";
 
 const app = express();
 const PORT = process.env.PORT ?? 4000;
@@ -51,6 +54,9 @@ app.use("/api/inspections", inspectionRouter);
 app.use("/api/non-conformances", ncRouter);
 app.use("/api/materials", materialRouter);
 app.use("/api/analytics", analyticsRouter);
+app.use("/api/assets", assetRouter);
+app.use("/api/tools", toolRouter);
+app.use("/api/maintenance", maintenanceRouter);
 
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   const status = err.statusCode ?? 500;

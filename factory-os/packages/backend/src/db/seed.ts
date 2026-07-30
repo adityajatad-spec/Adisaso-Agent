@@ -232,6 +232,88 @@ async function seed() {
   );
   console.log("[seed] Material stock synchronized from lots");
 
+  // ── Assets ──
+  const { rows: existingAssets } = await pool.query(
+    `SELECT id, name FROM assets WHERE tenant_id = $1 AND name = ANY($2)`,
+    [tenant.id, ["CNC-01", "Injection Molder-1"]],
+  );
+  const existingAssetNames = new Set(existingAssets.map((a: { name: string }) => a.name));
+
+  let cncAsset: { id: string; name: string } | undefined = existingAssets.find((a: { name: string }) => a.name === "CNC-01");
+  if (!cncAsset && !existingAssetNames.has("CNC-01")) {
+    const { rows } = await pool.query(
+      `INSERT INTO assets (tenant_id, name, asset_type, serial_number, metadata)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id, name`,
+      [tenant.id, "CNC-01", "CNC Mill", "CNC-2026-001", JSON.stringify({ manufacturer: "Haas", model: "VF-2" })],
+    );
+    cncAsset = rows[0];
+    console.log(`[seed] Asset created: ${cncAsset!.name} (${cncAsset!.id})`);
+  } else {
+    cncAsset = existingAssets.find((a: { name: string }) => a.name === "CNC-01");
+    console.log(`[seed] Asset already exists: CNC-01`);
+  }
+
+  if (!existingAssetNames.has("Injection Molder-1")) {
+    const { rows } = await pool.query(
+      `INSERT INTO assets (tenant_id, name, asset_type, serial_number, metadata)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id, name`,
+      [tenant.id, "Injection Molder-1", "Injection Molder", "IM-2026-001", JSON.stringify({ manufacturer: "Arburg", model: "Allrounder 420" })],
+    );
+    console.log(`[seed] Asset created: ${rows[0].name} (${rows[0].id})`);
+  } else {
+    console.log(`[seed] Asset already exists: Injection Molder-1`);
+  }
+
+  // ── Maintenance Schedule ──
+  if (cncAsset) {
+    const { rows: existingSchedules } = await pool.query(
+      `SELECT id FROM maintenance_schedules WHERE tenant_id = $1 AND asset_id = $2 AND title = $3`,
+      [tenant.id, cncAsset.id, "Monthly CNC spindle check"],
+    );
+    if (existingSchedules.length === 0) {
+      await pool.query(
+        `INSERT INTO maintenance_schedules (tenant_id, asset_id, title, description, frequency_type, frequency_value, checklist, next_due_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, now() + '7 days'::interval)`,
+        [tenant.id, cncAsset.id, "Monthly CNC spindle check", "Check spindle alignment, vibration, and lubrication", "calendar", 30,
+         JSON.stringify(["Check spindle runout", "Measure vibration levels", "Verify coolant flow"])],
+      );
+      console.log("[seed] Maintenance schedule created: Monthly CNC spindle check");
+    } else {
+      console.log("[seed] Maintenance schedule already exists, skipped");
+    }
+  }
+
+  // ── Tools ──
+  const { rows: existingTools } = await pool.query(
+    `SELECT id, name FROM tools WHERE tenant_id = $1 AND name = ANY($2)`,
+    [tenant.id, ["End Mill 10mm", "Digital Caliper"]],
+  );
+  const existingToolNames = new Set(existingTools.map((t: { name: string }) => t.name));
+
+  if (!existingToolNames.has("End Mill 10mm")) {
+    await pool.query(
+      `INSERT INTO tools (tenant_id, name, tool_type, status, total_life_expected)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [tenant.id, "End Mill 10mm", "End Mill", "AVAILABLE", 200],
+    );
+    console.log("[seed] Tool created: End Mill 10mm");
+  } else {
+    console.log("[seed] Tool already exists: End Mill 10mm");
+  }
+
+  if (!existingToolNames.has("Digital Caliper")) {
+    await pool.query(
+      `INSERT INTO tools (tenant_id, name, tool_type, status, calibration_due_date)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [tenant.id, "Digital Caliper", "Caliper", "AVAILABLE", "2026-08-30"],
+    );
+    console.log("[seed] Tool created: Digital Caliper (calibration due 2026-08-30)");
+  } else {
+    console.log("[seed] Tool already exists: Digital Caliper");
+  }
+
   await pool.end();
 }
 
