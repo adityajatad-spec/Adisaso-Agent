@@ -1,7 +1,26 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import api from "../lib/api";
+import {
+  ArrowLeft,
+  CalendarClock,
+  CircleX,
+  Image,
+  Plus,
+  ShieldAlert,
+  UserRound,
+} from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
+import api from "../lib/api";
+import PageHeader from "../components/ui/PageHeader";
+import Card from "../components/ui/Card";
+import Button from "../components/ui/Button";
+import Modal from "../components/ui/Modal";
+import Badge from "../components/ui/Badge";
+import StatusBadge from "../components/ui/StatusBadge";
+import EmptyState from "../components/ui/EmptyState";
+import { Field, Select, Textarea, Input } from "../components/ui/Input";
+import { Skeleton, SkeletonText } from "../components/ui/Skeleton";
+import { actionStatus, formatDate, formatDateTime, ncStatus, severityStatus } from "../lib/statusMaps";
 
 interface CorrectiveAction {
   id: string;
@@ -28,27 +47,12 @@ interface NC {
   corrective_actions: CorrectiveAction[];
 }
 
-const ncStatusColors: Record<string, string> = {
-  OPEN: "bg-red-100 text-red-700",
-  UNDER_REVIEW: "bg-yellow-100 text-yellow-700",
-  CORRECTIVE_ACTION_ASSIGNED: "bg-blue-100 text-blue-700",
-  CLOSED: "bg-green-100 text-green-700",
-};
-
-const severityColors: Record<string, string> = {
-  Critical: "bg-red-100 text-red-700",
-  Major: "bg-orange-100 text-orange-700",
-  Minor: "bg-yellow-100 text-yellow-700",
-};
-
-const actionStatusColors: Record<string, string> = {
-  PENDING: "bg-gray-100 text-gray-700",
-  IN_PROGRESS: "bg-yellow-100 text-yellow-700",
-  COMPLETED: "bg-green-100 text-green-700",
-};
+function titleCase(status: string): string {
+  return status.replace(/_/g, " ");
+}
 
 export default function NCDetail() {
-  const { id } = useParams<{ id: string }>();
+  const { id = "" } = useParams<{ id: string }>();
   const { user } = useAuth();
   const navigate = useNavigate();
 
@@ -129,73 +133,124 @@ export default function NCDetail() {
   }
 
   if (loading) {
-    return <p className="text-gray-500">Loading non-conformance…</p>;
+    return (
+      <div className="space-y-6">
+        <Skeleton className="h-8 w-72" />
+        <Card>
+          <SkeletonText lines={4} />
+        </Card>
+        <Card>
+          <SkeletonText lines={4} />
+        </Card>
+      </div>
+    );
   }
 
   if (error && !nc) {
     return (
-      <div>
-        <p className="mb-4 text-red-600">{error}</p>
-        <button
-          onClick={() => navigate("/work-orders")}
-          className="rounded-md bg-gray-200 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-300"
-        >
-          ← Back to Work Orders
-        </button>
-      </div>
+      <Card>
+        <EmptyState
+          icon={<ShieldAlert className="h-5 w-5" aria-hidden />}
+          title="Failed to load non-conformance"
+          description={error}
+          action={
+            <Button variant="outline" onClick={() => navigate("/work-orders")} iconLeft={<ArrowLeft className="h-4 w-4" aria-hidden />}>
+              Back to Work Orders
+            </Button>
+          }
+        />
+      </Card>
     );
   }
 
   if (!nc) return null;
 
   const isAdmin = user?.role === "admin";
+  const statusFlow = [
+    { value: "UNDER_REVIEW", label: "Mark Under Review", color: "warning" as const, visible: nc.status === "OPEN" },
+    { value: "CORRECTIVE_ACTION_ASSIGNED", label: "Assign Corrective Action", color: "primary" as const, visible: nc.status === "UNDER_REVIEW" },
+    { value: "CLOSED", label: "Close NC", color: "success" as const, visible: nc.status === "CORRECTIVE_ACTION_ASSIGNED" || nc.status === "UNDER_REVIEW" },
+  ];
 
   return (
-    <div>
-      <button
-        onClick={() => navigate(`/work-orders/${nc.work_order_id}`)}
-        className="mb-4 flex items-center gap-1 text-sm font-medium text-indigo-600 hover:text-indigo-800"
-      >
-        ← Back to Work Order
-      </button>
+    <div className="space-y-6">
+      <div className="mb-1">
+        <button
+          onClick={() => navigate(`/work-orders/${nc.work_order_id}`)}
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 transition hover:text-indigo-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-lg"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden />
+          Back to Work Order
+        </button>
+      </div>
 
       {error && (
-        <div className="mb-4 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
-          <button onClick={() => setError("")} className="ml-3 font-medium underline">Dismiss</button>
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <span>{error}</span>
+          <Button variant="ghost" size="sm" className="text-red-600" onClick={() => setError("")}>
+            Dismiss
+          </Button>
         </div>
       )}
 
-      {/* Header */}
-      <div className="mb-6 rounded-lg bg-white p-6 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-800">Non-Conformance</h1>
-            <p className="mt-1 text-sm text-gray-500">
-              {nc.nc_type} · Reported {new Date(nc.created_at).toLocaleDateString()}
-            </p>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className={`rounded-full px-3 py-1 text-xs font-semibold ${ncStatusColors[nc.status] || "bg-gray-100 text-gray-700"}`}>
-              {nc.status.replace(/_/g, " ")}
-            </span>
-            <span className={`rounded-full px-3 py-1 text-xs font-semibold ${severityColors[nc.severity] || "bg-gray-100 text-gray-700"}`}>
+      <PageHeader
+        title="Non-Conformance"
+        subtitle={
+          <>
+            <span className="font-medium text-slate-700">{nc.nc_type}</span>
+            <span className="mx-2 text-slate-300">·</span>
+            Reported {formatDate(nc.created_at)}
+          </>
+        }
+        breadcrumb={
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge status={titleCase(nc.status)} map={ncStatus} />
+            <Badge variant={severityStatus[nc.severity] ?? "neutral"} size="sm">
               {nc.severity}
-            </span>
+            </Badge>
           </div>
-        </div>
+        }
+      />
 
-        <div className="mt-4 rounded-md bg-gray-50 p-4">
-          <p className="text-sm text-gray-800">{nc.description}</p>
+      <Card>
+        <div className="flex items-center justify-between gap-3 pb-4">
+          <h2 className="text-sm font-semibold text-slate-900">Description</h2>
+          {isAdmin && nc.status !== "CLOSED" && (
+            <div className="flex flex-wrap gap-2">
+              {statusFlow
+                .filter((s) => s.visible)
+                .map((s) => (
+                  <Button
+                    key={s.value}
+                    size="sm"
+                    variant={s.color === "warning" ? "secondary" : s.color === "success" ? "primary" : "primary"}
+                    className={s.color === "success" ? "bg-emerald-600 hover:bg-emerald-700" : ""}
+                    loading={statusUpdating === s.value}
+                    onClick={() => handleUpdateStatus(s.value)}
+                  >
+                    {s.label}
+                  </Button>
+                ))}
+            </div>
+          )}
         </div>
+        <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-800">{nc.description}</p>
 
         {nc.image_urls && nc.image_urls.length > 0 && (
-          <div className="mt-3">
-            <p className="mb-1 text-xs font-medium text-gray-500">Attached Images:</p>
+          <div className="mt-4">
+            <p className="mb-2 flex items-center gap-1.5 text-xs font-medium text-slate-500">
+              <Image className="h-3.5 w-3.5" aria-hidden />
+              Attached Images
+            </p>
             <div className="flex flex-wrap gap-2">
               {nc.image_urls.map((url, i) => (
-                <a key={i} href={url} target="_blank" rel="noopener noreferrer"
-                  className="text-xs text-indigo-600 underline hover:text-indigo-800">
+                <a
+                  key={i}
+                  href={url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rounded-lg bg-slate-100 px-3 py-1.5 font-mono text-xs text-indigo-600 underline transition hover:bg-slate-200"
+                >
                   {url}
                 </a>
               ))}
@@ -203,118 +258,101 @@ export default function NCDetail() {
           </div>
         )}
 
-        {/* Status actions */}
-        {isAdmin && nc.status !== "CLOSED" && (
-          <div className="mt-4 flex flex-wrap gap-2">
-            {nc.status === "OPEN" && (
-              <button onClick={() => handleUpdateStatus("UNDER_REVIEW")}
-                disabled={statusUpdating === "UNDER_REVIEW"}
-                className="rounded-md bg-yellow-500 px-3 py-1 text-xs font-medium text-white hover:bg-yellow-600 disabled:opacity-50">
-                Mark Under Review
-              </button>
-            )}
-            {nc.status === "UNDER_REVIEW" && (
-              <button onClick={() => handleUpdateStatus("CORRECTIVE_ACTION_ASSIGNED")}
-                disabled={statusUpdating === "CORRECTIVE_ACTION_ASSIGNED"}
-                className="rounded-md bg-blue-600 px-3 py-1 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50">
-                Assign Corrective Action
-              </button>
-            )}
-            {(nc.status === "CORRECTIVE_ACTION_ASSIGNED" || nc.status === "UNDER_REVIEW") && (
-              <button onClick={() => handleUpdateStatus("CLOSED")}
-                disabled={statusUpdating === "CLOSED"}
-                className="rounded-md bg-green-600 px-3 py-1 text-xs font-medium text-white hover:bg-green-700 disabled:opacity-50">
-                Close NC
-              </button>
-            )}
+        <div className="mt-4 grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
+          <div className="flex items-center gap-2 text-sm text-slate-500">
+            <UserRound className="h-4 w-4 text-slate-400" aria-hidden />
+            Reported by <span className="font-medium text-slate-700">{nc.reported_by}</span>
           </div>
-        )}
-      </div>
-
-      {/* Corrective Actions */}
-      <div className="rounded-lg bg-white shadow-sm">
-        <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
-          <h2 className="text-lg font-semibold text-gray-800">
-            Corrective Actions ({nc.corrective_actions.length})
-          </h2>
-          {isAdmin && (
-            <button onClick={() => setShowActionForm(true)}
-              className="rounded-md bg-indigo-600 px-3 py-1 text-xs font-medium text-white hover:bg-indigo-700">
-              + Add Action
-            </button>
-          )}
+          <div className="flex items-center gap-2 text-sm text-slate-500">
+            <CalendarClock className="h-4 w-4 text-slate-400" aria-hidden />
+            Updated {formatDateTime(nc.updated_at)}
+          </div>
         </div>
+      </Card>
 
-        {nc.corrective_actions.length === 0 && (
-          <div className="px-6 py-8 text-center text-sm text-gray-500">
-            No corrective actions assigned yet.
-          </div>
-        )}
-
-        {nc.corrective_actions.map((ca) => (
-          <div key={ca.id} className="border-b border-gray-50 px-6 py-4 last:border-0">
-            <div className="flex items-start justify-between">
-              <div className="flex-1">
-                <p className="text-sm font-medium text-gray-800">{ca.action}</p>
-                <div className="mt-1 flex items-center gap-3 text-xs text-gray-500">
-                  {ca.assigned_to && <span>Assigned to: {ca.assigned_to}</span>}
-                  {ca.due_date && <span>Due: {ca.due_date}</span>}
-                  {ca.completed_at && <span>Completed: {new Date(ca.completed_at).toLocaleDateString()}</span>}
+      <Card
+        noPadding
+        title="Corrective Actions"
+        subtitle={`${nc.corrective_actions.length} assigned`}
+        action={
+          isAdmin && (
+            <Button size="sm" variant="outline" onClick={() => setShowActionForm(true)} iconLeft={<Plus className="h-4 w-4" aria-hidden />}>
+              Add Action
+            </Button>
+          )
+        }
+      >
+        {nc.corrective_actions.length === 0 ? (
+          <EmptyState
+            icon={<CircleX className="h-5 w-5" aria-hidden />}
+            title="No corrective actions"
+            description={isAdmin ? "Assign a corrective action to resolve this non-conformance." : undefined}
+          />
+        ) : (
+          <div className="divide-y divide-slate-50">
+            {nc.corrective_actions.map((ca) => (
+              <div key={ca.id} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-slate-800">{ca.action}</p>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+                    {ca.assigned_to && <span>Assigned to: {ca.assigned_to}</span>}
+                    {ca.due_date && <span>Due: {formatDate(ca.due_date)}</span>}
+                    {ca.completed_at && <span>Completed: {formatDate(ca.completed_at)}</span>}
+                  </div>
+                  {ca.notes && <p className="mt-1 text-xs text-slate-400">Notes: {ca.notes}</p>}
                 </div>
-                {ca.notes && <p className="mt-1 text-xs text-gray-400">Notes: {ca.notes}</p>}
+                <div className="flex shrink-0 items-center gap-2">
+                  <StatusBadge status={titleCase(ca.status)} map={actionStatus} />
+                  {isAdmin && ca.status !== "COMPLETED" && (
+                    <Select
+                      value={ca.status}
+                      onChange={(e) => handleUpdateActionStatus(ca.id, e.target.value)}
+                      className="w-36 py-1 text-xs"
+                      aria-label="Update action status"
+                    >
+                      <option value="PENDING">PENDING</option>
+                      <option value="IN_PROGRESS">IN_PROGRESS</option>
+                      <option value="COMPLETED">COMPLETED</option>
+                    </Select>
+                  )}
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${actionStatusColors[ca.status] || "bg-gray-100 text-gray-700"}`}>
-                  {ca.status.replace(/_/g, " ")}
-                </span>
-                {isAdmin && ca.status !== "COMPLETED" && (
-                  <select
-                    value={ca.status}
-                    onChange={(e) => handleUpdateActionStatus(ca.id, e.target.value)}
-                    className="rounded border border-gray-300 px-2 py-1 text-xs focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
-                  >
-                    <option value="PENDING">PENDING</option>
-                    <option value="IN_PROGRESS">IN_PROGRESS</option>
-                    <option value="COMPLETED">COMPLETED</option>
-                  </select>
-                )}
-              </div>
-            </div>
+            ))}
           </div>
-        ))}
-      </div>
+        )}
+      </Card>
 
-      {/* Add Corrective Action Modal */}
-      {showActionForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="w-full max-w-lg rounded-lg bg-white p-6 shadow-lg">
-            <h2 className="mb-4 text-lg font-bold text-gray-800">Add Corrective Action</h2>
-            <form onSubmit={handleAddAction} className="space-y-4">
-              <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700">Action</label>
-                <textarea required rows={3} value={actionText}
-                  onChange={(e) => setActionText(e.target.value)}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
-                  placeholder="Describe the corrective action…" />
-              </div>
-              <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700">Due Date</label>
-                <input type="date" value={actionDueDate} onChange={(e) => setActionDueDate(e.target.value)}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500" />
-              </div>
-              {actionError && <p className="text-sm text-red-600">{actionError}</p>}
-              <div className="flex justify-end gap-3">
-                <button type="button" onClick={() => setShowActionForm(false)}
-                  className="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">Cancel</button>
-                <button type="submit" disabled={actionSubmitting}
-                  className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">
-                  {actionSubmitting ? "Adding…" : "Add Action"}
-                </button>
-              </div>
-            </form>
+      <Modal
+        open={showActionForm}
+        onClose={() => setShowActionForm(false)}
+        title="Add Corrective Action"
+        description="Define an action to resolve this non-conformance"
+      >
+        <form onSubmit={handleAddAction} className="space-y-4">
+          <Field label="Action" htmlFor="ca-action" required>
+            <Textarea
+              id="ca-action"
+              required
+              rows={3}
+              value={actionText}
+              onChange={(e) => setActionText(e.target.value)}
+              placeholder="Describe the corrective action…"
+            />
+          </Field>
+          <Field label="Due Date" htmlFor="ca-due">
+            <Input id="ca-due" type="date" value={actionDueDate} onChange={(e) => setActionDueDate(e.target.value)} />
+          </Field>
+          {actionError && <p className="text-sm text-red-600">{actionError}</p>}
+          <div className="flex justify-end gap-3 pt-2">
+            <Button variant="outline" onClick={() => setShowActionForm(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={actionSubmitting}>
+              {actionSubmitting ? "Adding…" : "Add Action"}
+            </Button>
           </div>
-        </div>
-      )}
+        </form>
+      </Modal>
     </div>
   );
 }

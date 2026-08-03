@@ -25,6 +25,13 @@ function requireOperatorOrAdmin(req: Request, res: Response, next: NextFunction)
   next();
 }
 
+router.get("/active-count", requireAdmin, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const count = await assetService.getActiveMaintenanceCount(req.db!, req.tenant!.id);
+    res.json({ count });
+  } catch (err) { next(err); }
+});
+
 router.get("/overdue", requireAdmin, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const overdue = await assetService.getOverdueSchedules(req.db!, req.tenant!.id);

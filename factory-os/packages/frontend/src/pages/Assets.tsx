@@ -1,7 +1,18 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import api from "../lib/api";
+import { useNavigate } from "react-router-dom";
+import { Cpu, Plus, Search, TriangleAlert, Wrench } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
+import api from "../lib/api";
+import PageHeader from "../components/ui/PageHeader";
+import Card from "../components/ui/Card";
+import Button from "../components/ui/Button";
+import Modal from "../components/ui/Modal";
+import StatusBadge from "../components/ui/StatusBadge";
+import Table, { type Column } from "../components/ui/Table";
+import EmptyState from "../components/ui/EmptyState";
+import { Field, Input } from "../components/ui/Input";
+import { Skeleton } from "../components/ui/Skeleton";
+import { assetStatus } from "../lib/statusMaps";
 
 interface Asset {
   id: string;
@@ -13,26 +24,27 @@ interface Asset {
   overdue_maintenance_count: number;
 }
 
-const statusColors: Record<string, string> = {
-  ACTIVE: "bg-green-100 text-green-700",
-  INACTIVE: "bg-gray-100 text-gray-500",
-  UNDER_MAINTENANCE: "bg-yellow-100 text-yellow-700",
-  RETIRED: "bg-red-100 text-red-700",
-};
+function titleCase(status: string): string {
+  return status.replace(/_/g, " ");
+}
 
 export default function Assets() {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [assets, setAssets] = useState<Asset[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [showForm, setShowForm] = useState(false);
+  const [search, setSearch] = useState("");
   const [formName, setFormName] = useState("");
   const [formType, setFormType] = useState("");
   const [formLocation, setFormLocation] = useState("");
   const [formSerial, setFormSerial] = useState("");
   const [formError, setFormError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  const isAdmin = user?.role === "admin";
 
   async function fetchAssets() {
     setError("");
@@ -47,89 +59,197 @@ export default function Assets() {
     }
   }
 
-  useEffect(() => { fetchAssets(); }, []);
+  useEffect(() => {
+    fetchAssets();
+  }, []);
+
+  function openCreateModal() {
+    setFormName("");
+    setFormType("");
+    setFormLocation("");
+    setFormSerial("");
+    setFormError("");
+    setShowForm(true);
+  }
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     setFormError("");
-    if (!formName.trim()) { setFormError("Name is required"); return; }
+    if (!formName.trim()) {
+      setFormError("Name is required");
+      return;
+    }
     setSubmitting(true);
     try {
-      await api.post("/assets", { name: formName.trim(), assetType: formType.trim() || undefined, location: formLocation.trim() || undefined, serialNumber: formSerial.trim() || undefined });
+      await api.post("/assets", {
+        name: formName.trim(),
+        assetType: formType.trim() || undefined,
+        location: formLocation.trim() || undefined,
+        serialNumber: formSerial.trim() || undefined,
+      });
       setShowForm(false);
       setSuccess("Asset created!");
       await fetchAssets();
     } catch (err: any) {
       setFormError(err?.response?.data?.error || "Failed to create asset");
-    } finally { setSubmitting(false); }
+    } finally {
+      setSubmitting(false);
+    }
   }
+
+  const filtered = assets.filter((a) => {
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      a.name.toLowerCase().includes(q) ||
+      (a.asset_type ?? "").toLowerCase().includes(q) ||
+      (a.location ?? "").toLowerCase().includes(q) ||
+      (a.serial_number ?? "").toLowerCase().includes(q)
+    );
+  });
+
+  const columns: Column<Asset>[] = [
+    {
+      header: "Name",
+      accessor: (a) => (
+        <div className="flex items-center gap-3">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+            <Cpu className="h-4 w-4" aria-hidden />
+          </div>
+          <div>
+            <span className="font-medium text-slate-800">{a.name}</span>
+            {a.asset_type && <span className="block text-xs text-slate-400">{a.asset_type}</span>}
+          </div>
+        </div>
+      ),
+    },
+    {
+      header: "Location",
+      accessor: (a) => <span className="text-slate-500">{a.location || "—"}</span>,
+      hideOnMobile: true,
+    },
+    {
+      header: "Serial #",
+      accessor: (a) => <span className="font-mono text-xs text-slate-500">{a.serial_number || "—"}</span>,
+      hideOnMobile: true,
+    },
+    {
+      header: "Status",
+      accessor: (a) => <StatusBadge status={titleCase(a.status)} map={assetStatus} />,
+    },
+    {
+      header: "Overdue PMs",
+      accessor: (a) =>
+        a.overdue_maintenance_count > 0 ? (
+          <span className="inline-flex items-center gap-1 font-medium text-red-600">
+            <TriangleAlert className="h-3.5 w-3.5" aria-hidden />
+            {a.overdue_maintenance_count}
+          </span>
+        ) : (
+          <span className="text-slate-400">0</span>
+        ),
+    },
+  ];
 
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-gray-800">Assets</h1>
-        {user?.role === "admin" && (
-          <button onClick={() => { setFormName(""); setFormType(""); setFormLocation(""); setFormSerial(""); setFormError(""); setShowForm(true); }}
-            className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">+ Add Asset</button>
-        )}
-      </div>
+      <PageHeader
+        title="Assets"
+        subtitle="Machines and equipment on the floor"
+        actions={
+          isAdmin && (
+            <Button onClick={openCreateModal} iconLeft={<Plus className="h-4 w-4" aria-hidden />}>
+              Add Asset
+            </Button>
+          )
+        }
+      />
 
-      {success && <div className="mb-4 rounded-md bg-green-50 px-4 py-3 text-sm text-green-700">{success}</div>}
-      {error && <div className="mb-4 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
-
-      {loading ? <p className="text-gray-500">Loading assets…</p> : assets.length === 0 ? <p className="text-gray-500">No assets yet.</p> : (
-        <div className="overflow-x-auto rounded-lg bg-white shadow-sm">
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-b border-gray-100 text-gray-500">
-                <th className="px-4 py-3 font-medium">Name</th>
-                <th className="px-4 py-3 font-medium">Type</th>
-                <th className="px-4 py-3 font-medium">Location</th>
-                <th className="px-4 py-3 font-medium">Serial #</th>
-                <th className="px-4 py-3 font-medium">Status</th>
-                <th className="px-4 py-3 font-medium">Overdue PMs</th>
-                <th className="px-4 py-3 font-medium" />
-              </tr>
-            </thead>
-            <tbody>
-              {assets.map((a) => (
-                <tr key={a.id} className="border-b border-gray-50 hover:bg-gray-50">
-                  <td className="px-4 py-3 font-medium text-gray-800">{a.name}</td>
-                  <td className="px-4 py-3 text-gray-600">{a.asset_type || "—"}</td>
-                  <td className="px-4 py-3 text-gray-600">{a.location || "—"}</td>
-                  <td className="px-4 py-3 text-gray-600">{a.serial_number || "—"}</td>
-                  <td className="px-4 py-3">
-                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${statusColors[a.status] || "bg-gray-100 text-gray-700"}`}>{a.status.replace(/_/g, " ")}</span>
-                  </td>
-                  <td className="px-4 py-3">{a.overdue_maintenance_count > 0 ? <span className="font-medium text-red-600">{a.overdue_maintenance_count}</span> : <span className="text-gray-400">0</span>}</td>
-                  <td className="px-4 py-3"><Link to={`/assets/${a.id}`} className="text-sm font-medium text-indigo-600 hover:text-indigo-800">View</Link></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      {success && (
+        <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+          {success}
         </div>
       )}
 
-      {showForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="w-full max-w-lg rounded-lg bg-white p-6 shadow-lg">
-            <h2 className="mb-4 text-lg font-bold text-gray-800">Add Asset</h2>
-            <form onSubmit={handleCreate} className="space-y-4">
-              <div><label className="mb-1 block text-sm font-medium text-gray-700">Name</label><input type="text" required value={formName} onChange={(e) => setFormName(e.target.value)} className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500" placeholder="CNC-01" /></div>
-              <div className="grid grid-cols-2 gap-4">
-                <div><label className="mb-1 block text-sm font-medium text-gray-700">Type</label><input type="text" value={formType} onChange={(e) => setFormType(e.target.value)} className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500" placeholder="CNC Mill" /></div>
-                <div><label className="mb-1 block text-sm font-medium text-gray-700">Serial #</label><input type="text" value={formSerial} onChange={(e) => setFormSerial(e.target.value)} className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500" placeholder="SN-001" /></div>
-              </div>
-              <div><label className="mb-1 block text-sm font-medium text-gray-700">Location</label><input type="text" value={formLocation} onChange={(e) => setFormLocation(e.target.value)} className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500" placeholder="Building A, Floor 1" /></div>
-              {formError && <p className="text-sm text-red-600">{formError}</p>}
-              <div className="flex justify-end gap-3">
-                <button type="button" onClick={() => setShowForm(false)} className="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">Cancel</button>
-                <button type="submit" disabled={submitting} className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">{submitting ? "Creating…" : "Create"}</button>
-              </div>
-            </form>
+      {error && (
+        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {error}
+        </div>
+      )}
+
+      <Card noPadding>
+        {loading ? (
+          <div className="space-y-3 p-5">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <Skeleton key={i} className="h-10 rounded-lg" />
+            ))}
           </div>
-        </div>
-      )}
+        ) : filtered.length === 0 ? (
+          <EmptyState
+            icon={<Wrench className="h-5 w-5" aria-hidden />}
+            title={assets.length === 0 ? "No assets yet" : "No assets match your search"}
+            description={assets.length === 0 ? "Register a machine or piece of equipment to track maintenance." : undefined}
+            action={
+              assets.length === 0 && isAdmin ? (
+                <Button onClick={openCreateModal} iconLeft={<Plus className="h-4 w-4" aria-hidden />}>
+                  Add Asset
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : (
+          <>
+            {assets.length > 4 && (
+              <div className="border-b border-slate-100 p-4">
+                <div className="relative max-w-sm">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
+                  <Input
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search assets…"
+                    className="pl-9"
+                    aria-label="Search assets"
+                  />
+                </div>
+              </div>
+            )}
+            <Table columns={columns} data={filtered} rowKey={(a) => a.id} onRowClick={(a) => navigate(`/assets/${a.id}`)} />
+          </>
+        )}
+      </Card>
+
+      <Modal
+        open={showForm}
+        onClose={() => setShowForm(false)}
+        title="Add Asset"
+        description="Register a machine or equipment item"
+      >
+        <form onSubmit={handleCreate} className="space-y-4">
+          <Field label="Name" htmlFor="asset-name" required>
+            <Input id="asset-name" required value={formName} onChange={(e) => setFormName(e.target.value)} placeholder="CNC-01" />
+          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Type" htmlFor="asset-type">
+              <Input id="asset-type" value={formType} onChange={(e) => setFormType(e.target.value)} placeholder="CNC Mill" />
+            </Field>
+            <Field label="Serial #" htmlFor="asset-serial">
+              <Input id="asset-serial" value={formSerial} onChange={(e) => setFormSerial(e.target.value)} placeholder="SN-001" />
+            </Field>
+          </div>
+          <Field label="Location" htmlFor="asset-location">
+            <Input id="asset-location" value={formLocation} onChange={(e) => setFormLocation(e.target.value)} placeholder="Building A, Floor 1" />
+          </Field>
+          {formError && <p className="text-sm text-red-600">{formError}</p>}
+          <div className="flex justify-end gap-3 pt-2">
+            <Button variant="outline" onClick={() => setShowForm(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={submitting}>
+              {submitting ? "Creating…" : "Create"}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

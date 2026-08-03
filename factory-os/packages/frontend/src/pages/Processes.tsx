@@ -1,7 +1,16 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import api from "../lib/api";
+import { ListChecks, Plus, RefreshCw, Trash2, Workflow } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
+import api from "../lib/api";
+import PageHeader from "../components/ui/PageHeader";
+import Card from "../components/ui/Card";
+import Button from "../components/ui/Button";
+import Modal from "../components/ui/Modal";
+import Badge from "../components/ui/Badge";
+import EmptyState from "../components/ui/EmptyState";
+import { Field, Input, Textarea } from "../components/ui/Input";
+import { Skeleton } from "../components/ui/Skeleton";
 
 interface ProcessStep {
   sequenceNumber: number;
@@ -28,6 +37,8 @@ export default function Processes() {
   const [formSteps, setFormSteps] = useState("");
   const [formError, setFormError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  const isAdmin = user?.role === "admin";
 
   async function fetchProcesses() {
     setError("");
@@ -91,9 +102,7 @@ export default function Processes() {
 
     const parsedSteps = parseSteps(formSteps);
     if (parsedSteps === null) {
-      setFormError(
-        'Steps must be a valid JSON array. Example:\n[{"sequenceNumber":1,"name":"Step 1"}]',
-      );
+      setFormError('Steps must be a valid JSON array. Example: [{"sequenceNumber":1,"name":"Step 1"}]');
       return;
     }
 
@@ -119,146 +128,154 @@ export default function Processes() {
 
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-gray-800">Processes</h1>
-        {user?.role === "admin" && (
-          <button
-            onClick={() => setShowForm(true)}
-            className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-indigo-700"
-          >
-            + Create Process
-          </button>
-        )}
-      </div>
+      <PageHeader
+        title="Processes"
+        subtitle="Manufacturing routing templates and their steps"
+        actions={
+          isAdmin && (
+            <Button onClick={() => setShowForm(true)} iconLeft={<Plus className="h-4 w-4" aria-hidden />}>
+              Create Process
+            </Button>
+          )
+        }
+      />
 
       {success && (
-        <div className="mb-4 rounded-md bg-green-50 px-4 py-3 text-sm text-green-700">
+        <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
           {success}
         </div>
       )}
 
       {error && (
-        <div className="mb-4 flex items-center gap-3 rounded-md bg-red-50 px-4 py-3">
-          <span className="text-sm text-red-700">{error}</span>
-          <button
+        <div className="mb-4 flex items-center gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <span>{error}</span>
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={fetchProcesses}
-            className="ml-auto rounded bg-red-100 px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-200"
+            className="ml-auto text-red-600"
+            iconLeft={<RefreshCw className="h-3.5 w-3.5" aria-hidden />}
           >
             Retry
-          </button>
+          </Button>
         </div>
       )}
 
       {loading ? (
-        <p className="text-gray-500">Loading processes…</p>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <Skeleton key={i} className="h-36 rounded-xl" />
+          ))}
+        </div>
       ) : processes.length === 0 ? (
-        <p className="text-gray-500">
-          No processes defined yet. Create one to get started.
-        </p>
+        <Card>
+          <EmptyState
+            icon={<Workflow className="h-5 w-5" aria-hidden />}
+            title="No processes defined yet"
+            description="Create a process to start building your manufacturing routing templates."
+            action={
+              isAdmin ? (
+                <Button onClick={() => setShowForm(true)} iconLeft={<Plus className="h-4 w-4" aria-hidden />}>
+                  Create Process
+                </Button>
+              ) : undefined
+            }
+          />
+        </Card>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {processes.map((p) => (
-            <div
-              key={p.id}
-              className="rounded-lg border bg-white p-4 shadow-sm transition hover:shadow-md"
-            >
-              <div className="flex items-start justify-between">
-                <div className="flex-1">
-                  <h3 className="text-lg font-semibold text-gray-800">
-                    {p.name}
-                  </h3>
-                  {p.description && (
-                    <p className="mt-1 line-clamp-2 text-sm text-gray-500">
-                      {p.description}
-                    </p>
-                  )}
+            <Card key={p.id} className="flex flex-col">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+                    <Workflow className="h-4 w-4" aria-hidden />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-semibold text-slate-900">{p.name}</h3>
+                    {p.description && (
+                      <p className="mt-0.5 line-clamp-2 text-sm text-slate-500">{p.description}</p>
+                    )}
+                  </div>
                 </div>
-                {user?.role === "admin" && (
+                {isAdmin && (
                   <button
-                    onClick={(e) => {
-                      e.preventDefault();
-                      handleDeleteProcess(p.id);
-                    }}
-                    className="ml-2 rounded p-1 text-gray-400 hover:bg-red-50 hover:text-red-600"
+                    onClick={() => handleDeleteProcess(p.id)}
+                    className="shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-red-50 hover:text-red-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                    aria-label={`Delete ${p.name}`}
                     title="Delete process"
                   >
-                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                    </svg>
+                    <Trash2 className="h-4 w-4" aria-hidden />
                   </button>
                 )}
               </div>
-              <Link
-                to={`/processes/${p.id}`}
-                className="mt-3 inline-block text-sm font-medium text-indigo-600 hover:text-indigo-800"
-              >
-                View Details →
-              </Link>
-            </div>
+              <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-4">
+                <Badge variant={p.is_active ? "success" : "neutral"} size="sm">
+                  {p.is_active ? "Active" : "Inactive"}
+                </Badge>
+                <Link
+                  to={`/processes/${p.id}`}
+                  className="inline-flex items-center gap-1 text-sm font-medium text-indigo-600 transition hover:text-indigo-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-lg"
+                >
+                  <ListChecks className="h-4 w-4" aria-hidden />
+                  Details
+                </Link>
+              </div>
+            </Card>
           ))}
         </div>
       )}
 
-      {showForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="w-full max-w-lg rounded-lg bg-white p-6 shadow-lg">
-            <h2 className="mb-4 text-lg font-bold text-gray-800">Create Process</h2>
-            <form onSubmit={handleCreate} className="space-y-4">
-              <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700">Name</label>
-                <input
-                  type="text"
-                  required
-                  value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
-                  placeholder="CNC Machining"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700">Description</label>
-                <textarea
-                  rows={2}
-                  value={formDesc}
-                  onChange={(e) => setFormDesc(e.target.value)}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
-                  placeholder="Optional description"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700">
-                  Steps{" "}
-                  <span className="text-xs text-gray-400">(JSON array, optional)</span>
-                </label>
-                <textarea
-                  rows={4}
-                  value={formSteps}
-                  onChange={(e) => setFormSteps(e.target.value)}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 font-mono text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
-                  placeholder='[{"sequenceNumber":1,"name":"Material Issue"},{"sequenceNumber":2,"name":"CNC Milling"}]'
-                />
-              </div>
-              {formError && <p className="whitespace-pre text-sm text-red-600">{formError}</p>}
-              <div className="flex justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={() => setShowForm(false)}
-                  className="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
-                >
-                  {submitting ? "Creating…" : "Create"}
-                </button>
-              </div>
-            </form>
+      <Modal
+        open={showForm}
+        onClose={() => setShowForm(false)}
+        title="Create Process"
+        description="Define a routing template with an optional ordered list of steps."
+      >
+        <form onSubmit={handleCreate} className="space-y-4">
+          <Field label="Name" htmlFor="process-name" required>
+            <Input
+              id="process-name"
+              required
+              value={formName}
+              onChange={(e) => setFormName(e.target.value)}
+              placeholder="CNC Machining"
+            />
+          </Field>
+          <Field label="Description" htmlFor="process-desc">
+            <Textarea
+              id="process-desc"
+              rows={2}
+              value={formDesc}
+              onChange={(e) => setFormDesc(e.target.value)}
+              placeholder="Optional description"
+            />
+          </Field>
+          <Field
+            label="Steps"
+            help="Optional JSON array with sequenceNumber and name"
+            htmlFor="process-steps"
+          >
+            <Textarea
+              id="process-steps"
+              rows={4}
+              value={formSteps}
+              onChange={(e) => setFormSteps(e.target.value)}
+              className="font-mono text-xs"
+              placeholder='[{"sequenceNumber":1,"name":"Material Issue"},{"sequenceNumber":2,"name":"CNC Milling"}]'
+            />
+          </Field>
+          {formError && <p className="whitespace-pre text-sm text-red-600">{formError}</p>}
+          <div className="flex justify-end gap-3 pt-2">
+            <Button variant="outline" onClick={() => setShowForm(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={submitting}>
+              {submitting ? "Creating…" : "Create"}
+            </Button>
           </div>
-        </div>
-      )}
+        </form>
+      </Modal>
     </div>
   );
 }

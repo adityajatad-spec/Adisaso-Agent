@@ -1,7 +1,40 @@
 import { useEffect, useState } from "react";
-import { useParams, useNavigate, Link } from "react-router-dom";
-import api from "../lib/api";
+import { useParams, useNavigate } from "react-router-dom";
+import {
+  ArrowLeft,
+  CircleCheck,
+  CircleX,
+  ClipboardCheck,
+  Factory,
+  FlaskConical,
+  PackagePlus,
+  Plus,
+  ShieldAlert,
+} from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
+import api from "../lib/api";
+import PageHeader from "../components/ui/PageHeader";
+import Card from "../components/ui/Card";
+import Button from "../components/ui/Button";
+import Modal from "../components/ui/Modal";
+import Tabs from "../components/ui/Tabs";
+import Badge from "../components/ui/Badge";
+import StatusBadge from "../components/ui/StatusBadge";
+import Table, { type Column } from "../components/ui/Table";
+import EmptyState from "../components/ui/EmptyState";
+import ProgressBar from "../components/ui/ProgressBar";
+import { Field, Input, Select, Textarea } from "../components/ui/Input";
+import { Skeleton, SkeletonText } from "../components/ui/Skeleton";
+import {
+  formatDate,
+  formatDateTime,
+  ncStatus,
+  priorityStatus,
+  severityStatus,
+  stepStatus,
+  workOrderStatus,
+} from "../lib/statusMaps";
+import { cn } from "../lib/cn";
 
 interface RoutingStep {
   id: string;
@@ -62,50 +95,36 @@ interface NCItem {
   reported_by_name: string;
 }
 
-const statusColors: Record<string, string> = {
-  DRAFT: "bg-gray-100 text-gray-700",
-  RELEASED: "bg-blue-100 text-blue-700",
-  IN_PROGRESS: "bg-yellow-100 text-yellow-700",
-  COMPLETED: "bg-green-100 text-green-700",
-  ON_HOLD: "bg-orange-100 text-orange-700",
-  CANCELLED: "bg-red-100 text-red-700",
-};
+interface MaterialTraceItem {
+  id: string;
+  lot_number: string;
+  material_name: string;
+  quantity: number;
+  unit: string | null;
+  issued_by_name: string;
+  issued_date: string;
+}
 
-const stepBadge: Record<string, string> = {
-  PENDING: "bg-gray-100 text-gray-600",
-  IN_PROGRESS: "bg-yellow-100 text-yellow-700",
-  COMPLETED: "bg-green-100 text-green-700",
-  SKIPPED: "bg-gray-100 text-gray-400",
-};
+interface MaterialLot {
+  id: string;
+  lot_number: string;
+  material_name?: string;
+  quantity_remaining: number;
+}
 
-const ncStatusColors: Record<string, string> = {
-  OPEN: "bg-red-100 text-red-700",
-  UNDER_REVIEW: "bg-yellow-100 text-yellow-700",
-  CORRECTIVE_ACTION_ASSIGNED: "bg-blue-100 text-blue-700",
-  CLOSED: "bg-green-100 text-green-700",
-};
-
-const severityColors: Record<string, string> = {
-  Critical: "bg-red-100 text-red-700",
-  Major: "bg-orange-100 text-orange-700",
-  Minor: "bg-yellow-100 text-yellow-700",
-};
-
-const priorityColors: Record<string, string> = {
-  URGENT: "text-red-600",
-  HIGH: "text-orange-600",
-  NORMAL: "text-gray-600",
-  LOW: "text-gray-400",
-};
+function titleCase(status: string): string {
+  return status.replace(/_/g, " ");
+}
 
 export default function WorkOrderDetail() {
-  const { id } = useParams<{ id: string }>();
+  const { id = "" } = useParams<{ id: string }>();
   const { user } = useAuth();
   const navigate = useNavigate();
 
   const [wo, setWo] = useState<WorkOrder | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [activeTab, setActiveTab] = useState("routing");
 
   const [prodStepId, setProdStepId] = useState("");
   const [prodGood, setProdGood] = useState("");
@@ -114,7 +133,6 @@ export default function WorkOrderDetail() {
   const [prodError, setProdError] = useState("");
 
   const [inspections, setInspections] = useState<InspectionResult[]>([]);
-  const [showInspections, setShowInspections] = useState(false);
 
   const [inspRoutingId, setInspRoutingId] = useState("");
   const [inspTemplate, setInspTemplate] = useState<InspectionTemplate | null>(null);
@@ -122,23 +140,6 @@ export default function WorkOrderDetail() {
   const [inspNotes, setInspNotes] = useState("");
   const [inspError, setInspError] = useState("");
   const [inspSubmitting, setInspSubmitting] = useState(false);
-
-  interface MaterialTraceItem {
-    id: string;
-    lot_number: string;
-    material_name: string;
-    quantity: number;
-    unit: string | null;
-    issued_by_name: string;
-    issued_date: string;
-  }
-
-  interface MaterialLot {
-    id: string;
-    lot_number: string;
-    material_name?: string;
-    quantity_remaining: number;
-  }
 
   const [ncs, setNcs] = useState<NCItem[]>([]);
 
@@ -356,7 +357,6 @@ export default function WorkOrderDetail() {
       overallResult: allPassed ? "PASS" : "FAIL",
       notes: inspNotes.trim() || undefined,
     };
-    console.log("[inspection] POST /inspections/results body:", JSON.stringify(body, null, 2));
 
     try {
       await api.post("/inspections/results", body);
@@ -368,6 +368,15 @@ export default function WorkOrderDetail() {
     } finally {
       setInspSubmitting(false);
     }
+  }
+
+  function openNCForm() {
+    setNcType("Dimensional");
+    setNcSeverity("Major");
+    setNcDesc("");
+    setNcImageUrls("");
+    setNcError("");
+    setShowNCForm(true);
   }
 
   function handleReportNC(e: React.FormEvent) {
@@ -443,20 +452,33 @@ export default function WorkOrderDetail() {
   }
 
   if (loading) {
-    return <p className="text-gray-500">Loading work order…</p>;
+    return (
+      <div className="space-y-6">
+        <Skeleton className="h-8 w-64" />
+        <Card>
+          <SkeletonText lines={3} />
+        </Card>
+        <Card>
+          <SkeletonText lines={5} />
+        </Card>
+      </div>
+    );
   }
 
   if (error && !wo) {
     return (
-      <div>
-        <p className="mb-4 text-red-600">{error}</p>
-        <button
-          onClick={() => navigate("/work-orders")}
-          className="rounded-md bg-gray-200 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-300"
-        >
-          ← Back to Work Orders
-        </button>
-      </div>
+      <Card>
+        <EmptyState
+          icon={<ShieldAlert className="h-5 w-5" aria-hidden />}
+          title="Failed to load work order"
+          description={error}
+          action={
+            <Button variant="outline" onClick={() => navigate("/work-orders")} iconLeft={<ArrowLeft className="h-4 w-4" aria-hidden />}>
+              Back to Work Orders
+            </Button>
+          }
+        />
+      </Card>
     );
   }
 
@@ -465,584 +487,489 @@ export default function WorkOrderDetail() {
   const canRelease = wo.status === "DRAFT" && user?.role === "admin";
   const canStartStep = ["RELEASED", "IN_PROGRESS"].includes(wo.status);
   const canAct = user && ["admin", "operator"].includes(user.role) && canStartStep;
+  const canManageMaterials = user?.role === "admin";
   const progressPct =
     wo.quantity_ordered > 0
       ? Math.min(100, Math.round((wo.quantity_produced / wo.quantity_ordered) * 100))
       : 0;
 
+  const traceColumns: Column<MaterialTraceItem>[] = [
+    { header: "Lot Number", accessor: (t) => <span className="font-medium text-slate-800">{t.lot_number}</span> },
+    { header: "Material", accessor: (t) => <span className="text-slate-600">{t.material_name}</span> },
+    { header: "Quantity", accessor: (t) => <span className="text-slate-800">{t.quantity} {t.unit || ""}</span> },
+    { header: "Issued By", accessor: (t) => <span className="text-slate-600">{t.issued_by_name}</span>, hideOnMobile: true },
+    { header: "Date", accessor: (t) => <span className="text-slate-500">{formatDate(t.issued_date)}</span>, hideOnMobile: true },
+  ];
+
   return (
-    <div>
-      <button
-        onClick={() => navigate("/work-orders")}
-        className="mb-4 flex items-center gap-1 text-sm font-medium text-indigo-600 hover:text-indigo-800"
-      >
-        ← Back to Work Orders
-      </button>
+    <div className="space-y-6">
+      <div className="mb-1">
+        <button
+          onClick={() => navigate("/work-orders")}
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 transition hover:text-indigo-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-lg"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden />
+          Work Orders
+        </button>
+      </div>
 
       {error && (
-        <div className="mb-4 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
-          <button onClick={() => setError("")} className="ml-3 font-medium underline">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <span>{error}</span>
+          <Button variant="ghost" size="sm" className="text-red-600" onClick={() => setError("")}>
             Dismiss
-          </button>
+          </Button>
         </div>
       )}
 
-      {/* Header */}
-      <div className="mb-6 rounded-lg bg-white p-6 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-800">{wo.order_number}</h1>
-            <p className="mt-1 text-sm text-gray-500">
-              {wo.part_number && `${wo.part_number} · `}
-              {wo.customer_po && `PO: ${wo.customer_po} · `}
-              Created {new Date(wo.created_at).toLocaleDateString()}
-            </p>
+      <PageHeader
+        title={wo.order_number}
+        subtitle={
+          <>
+            {wo.part_number && (
+              <span className="inline-flex items-center gap-1">
+                <Factory className="h-3.5 w-3.5" aria-hidden />
+                {wo.part_number}
+              </span>
+            )}
+            {wo.customer_po && <span className="ml-3">PO: {wo.customer_po}</span>}
+            <span className="ml-3 text-slate-400">Created {formatDate(wo.created_at)}</span>
+          </>
+        }
+        breadcrumb={
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge status={titleCase(wo.status)} map={workOrderStatus} />
+            <Badge variant={priorityStatus[wo.priority] ?? "neutral"} size="sm">
+              {wo.priority} priority
+            </Badge>
           </div>
-          <div className="flex items-center gap-3">
-            <span
-              className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                statusColors[wo.status] || "bg-gray-100 text-gray-700"
-              }`}
-            >
-              {wo.status.replace(/_/g, " ")}
-            </span>
-            <span className={`text-xs font-semibold ${priorityColors[wo.priority] || "text-gray-600"}`}>
-              {wo.priority}
-            </span>
+        }
+        actions={
+          <div className="flex items-center gap-2">
             {canRelease && (
-              <button
-                onClick={handleRelease}
-                className="rounded-md bg-indigo-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-indigo-700"
-              >
-                Release
-              </button>
+              <Button onClick={handleRelease}>Release</Button>
+            )}
+            {canAct && (
+              <Button variant="danger" onClick={openNCForm} iconLeft={<ShieldAlert className="h-4 w-4" aria-hidden />}>
+                Report Non-Conformance
+              </Button>
             )}
           </div>
+        }
+      />
+
+      <Card>
+        <div className="flex items-center justify-between gap-4">
+          <p className="text-sm font-medium text-slate-500">
+            Production Progress: <span className="text-slate-900">{wo.quantity_produced}</span>
+            {" / "}
+            <span className="text-slate-900">{wo.quantity_ordered}</span>
+          </p>
+          <span className="text-sm font-semibold text-slate-700">{progressPct}%</span>
         </div>
+        <ProgressBar value={progressPct} className="mt-2" size="lg" animated={wo.status === "IN_PROGRESS"} />
+      </Card>
 
-        <div className="mt-4">
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-gray-500">
-              Production Progress: {wo.quantity_produced} / {wo.quantity_ordered}
-            </span>
-            <span className="text-gray-500">{progressPct}%</span>
+      <Tabs
+        value={activeTab}
+        onChange={setActiveTab}
+        tabs={[
+          { value: "routing", label: <span className="inline-flex items-center gap-1.5"><Factory className="h-4 w-4" aria-hidden />Routing</span> },
+          { value: "inspections", label: <span className="inline-flex items-center gap-1.5"><ClipboardCheck className="h-4 w-4" aria-hidden />Inspections ({inspections.length})</span> },
+          { value: "ncs", label: <span className="inline-flex items-center gap-1.5"><ShieldAlert className="h-4 w-4" aria-hidden />Non-Conformances ({ncs.length})</span> },
+          { value: "materials", label: <span className="inline-flex items-center gap-1.5"><PackagePlus className="h-4 w-4" aria-hidden />Materials ({traceability.length})</span> },
+        ]}
+      />
+
+      {activeTab === "routing" && (
+        <Card noPadding>
+          <div className="border-b border-slate-100 px-5 py-4">
+            <h2 className="text-sm font-semibold text-slate-900">Routing Steps</h2>
           </div>
-          <div className="mt-1 h-2.5 w-full rounded-full bg-gray-200">
-            <div
-              className="h-2.5 rounded-full bg-indigo-600 transition-all"
-              style={{ width: `${progressPct}%` }}
-            />
-          </div>
-        </div>
-
-        {user && ["admin", "operator"].includes(user.role) && (
-          <div className="mt-4 flex justify-end">
-            <button
-              onClick={() => {
-                setNcType("Dimensional");
-                setNcSeverity("Major");
-                setNcDesc("");
-                setNcImageUrls("");
-                setNcError("");
-                setShowNCForm(true);
-              }}
-              className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
-            >
-              Report Non-Conformance
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* Routing Steps */}
-      <div className="mb-6 rounded-lg bg-white shadow-sm">
-        <div className="border-b border-gray-200 px-6 py-4">
-          <h2 className="text-lg font-semibold text-gray-800">Routing Steps</h2>
-        </div>
-        {wo.routing.map((step) => {
-          const isInProgress = step.status === "IN_PROGRESS";
-          const isPending = step.status === "PENDING";
-
-          return (
-            <div key={step.id} className="border-b border-gray-50 px-6 py-4 last:border-0">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-gray-400">{step.sequence_number}.</span>
-                    <span className="font-medium text-gray-800">{step.step_name}</span>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                        stepBadge[step.status] || "bg-gray-100 text-gray-600"
-                      }`}
-                    >
-                      {step.status.replace(/_/g, " ")}
-                    </span>
-                  </div>
-                  {step.started_at && (
-                    <p className="mt-0.5 text-xs text-gray-400">
-                      Started: {new Date(step.started_at).toLocaleString()}
-                      {step.completed_at && ` · Completed: ${new Date(step.completed_at).toLocaleString()}`}
-                    </p>
-                  )}
-                  {step.notes && (
-                    <p className="mt-0.5 text-xs text-gray-500">Notes: {step.notes}</p>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-2">
-                  {isPending && canAct && (
-                    <button
-                      onClick={() => handleStartStep(step.id)}
-                      className="rounded-md bg-indigo-600 px-3 py-1 text-xs font-medium text-white hover:bg-indigo-700"
-                    >
-                      Start
-                    </button>
-                  )}
-                  {isInProgress && (
-                    <>
-                      <button
-                        onClick={() => handleCompleteStep(step.id)}
-                        className="rounded-md bg-green-600 px-3 py-1 text-xs font-medium text-white hover:bg-green-700"
-                      >
-                        Complete
-                      </button>
-                      <button
-                        onClick={() => openProdForm(step.id)}
-                        className="rounded-md border border-gray-300 px-3 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
-                      >
-                        Log Production
-                      </button>
-                      <button
-                        onClick={() => openInspectionModal(step.id, step.step_id)}
-                        className="rounded-md border border-indigo-300 px-3 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
-                      >
-                        Log Inspection
-                      </button>
-                    </>
-                  )}
-                  {step.status === "COMPLETED" && (
-                    <button
-                      onClick={() => openInspectionModal(step.id, step.step_id)}
-                      className="rounded-md border border-indigo-300 px-3 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
-                    >
-                      Log Inspection
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {prodStepId === step.id && (
-                <form onSubmit={handleLogProduction} className="mt-3 rounded-md border border-gray-200 bg-gray-50 p-4">
-                  <h4 className="mb-2 text-sm font-semibold text-gray-700">Log Production — {step.step_name}</h4>
-                  <div className="grid grid-cols-3 gap-3">
-                    <div>
-                      <label className="mb-1 block text-xs font-medium text-gray-600">Good Qty</label>
-                      <input type="number" required min={1} value={prodGood}
-                        onChange={(e) => setProdGood(e.target.value)}
-                        className="w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500" placeholder="0" />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-medium text-gray-600">Reject Qty</label>
-                      <input type="number" min={0} value={prodReject}
-                        onChange={(e) => setProdReject(e.target.value)}
-                        className="w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500" placeholder="0" />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-medium text-gray-600">Notes</label>
-                      <input type="text" value={prodNotes} onChange={(e) => setProdNotes(e.target.value)}
-                        className="w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500" placeholder="Optional" />
-                    </div>
-                  </div>
-                  {prodError && <p className="mt-2 text-xs text-red-600">{prodError}</p>}
-                  <div className="mt-3 flex justify-end gap-2">
-                    <button type="button" onClick={() => setProdStepId("")}
-                      className="rounded-md border border-gray-300 px-3 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50">Cancel</button>
-                    <button type="submit"
-                      className="rounded-md bg-indigo-600 px-3 py-1 text-xs font-medium text-white hover:bg-indigo-700">Log</button>
-                  </div>
-                </form>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Inspections Section */}
-      <div className="mb-6 rounded-lg bg-white shadow-sm">
-        <button
-          onClick={() => setShowInspections(!showInspections)}
-          className="flex w-full items-center justify-between border-b border-gray-200 px-6 py-4 text-left"
-        >
-          <h2 className="text-lg font-semibold text-gray-800">
-            Inspections ({inspections.length})
-          </h2>
-          <span className="text-gray-400">{showInspections ? "▲" : "▼"}</span>
-        </button>
-
-        {showInspections && inspections.length === 0 && (
-          <div className="px-6 py-8 text-center text-sm text-gray-500">
-            No inspections logged yet.
-          </div>
-        )}
-
-        {showInspections &&
-          inspections.map((ins) => (
-            <div key={ins.id} className="border-b border-gray-50 px-6 py-4 last:border-0">
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-medium text-gray-800">
-                  {ins.template_name || "Inspection"}
-                </span>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
-                    ins.overall_result === "PASS"
-                      ? "bg-green-100 text-green-700"
-                      : "bg-red-100 text-red-700"
-                  }`}
-                >
-                  {ins.overall_result}
-                </span>
-              </div>
-              <p className="mt-1 text-xs text-gray-400">
-                {new Date(ins.created_at).toLocaleString()}
-              </p>
-              {ins.result.map((r, i) => (
-                <div key={i} className="mt-1 flex items-center gap-2 text-xs">
-                  <span className="text-gray-500">{r.checkName}:</span>
-                  <span className="font-medium text-gray-700">
-                    {String(r.value)}
-                  </span>
-                  <span className={r.passed ? "text-green-600" : "text-red-600"}>
-                    {r.passed ? "✓" : "✗"}
-                  </span>
-                </div>
-              ))}
-              {ins.notes && (
-                <p className="mt-1 text-xs text-gray-400">Notes: {ins.notes}</p>
-              )}
-            </div>
-          ))}
-      </div>
-
-      {/* Materials Section */}
-      <div className="mb-6 rounded-lg bg-white shadow-sm">
-        <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
-          <h2 className="text-lg font-semibold text-gray-800">
-            Materials Issued ({traceability.length})
-          </h2>
-          {user?.role === "admin" && (
-            <button
-              onClick={openIssueModal}
-              className="rounded-md bg-indigo-600 px-3 py-1 text-xs font-medium text-white hover:bg-indigo-700"
-            >
-              Issue Material
-            </button>
-          )}
-        </div>
-        {traceability.length === 0 ? (
-          <div className="px-6 py-8 text-center text-sm text-gray-500">
-            No materials issued yet.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-gray-100 text-gray-500">
-                  <th className="px-4 py-3 font-medium">Lot Number</th>
-                  <th className="px-4 py-3 font-medium">Material</th>
-                  <th className="px-4 py-3 font-medium">Quantity</th>
-                  <th className="px-4 py-3 font-medium">Issued By</th>
-                  <th className="px-4 py-3 font-medium">Date</th>
-                </tr>
-              </thead>
-              <tbody>
-                {traceability.map((t) => (
-                  <tr key={t.id} className="border-b border-gray-50 hover:bg-gray-50">
-                    <td className="px-4 py-3 font-medium text-gray-800">{t.lot_number}</td>
-                    <td className="px-4 py-3 text-gray-600">{t.material_name}</td>
-                    <td className="px-4 py-3 text-gray-800">{t.quantity} {t.unit || ""}</td>
-                    <td className="px-4 py-3 text-gray-600">{t.issued_by_name}</td>
-                    <td className="px-4 py-3 text-gray-500">
-                      {new Date(t.issued_date).toLocaleDateString()}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {/* Non-Conformances Section */}
-      <div className="mb-6 rounded-lg bg-white shadow-sm">
-        <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
-          <h2 className="text-lg font-semibold text-gray-800">
-            Non-Conformances ({ncs.length})
-          </h2>
-          {canAct && (
-            <button
-              onClick={() => {
-                setNcType("Dimensional");
-                setNcSeverity("Major");
-                setNcDesc("");
-                setNcImageUrls("");
-                setNcError("");
-                setShowNCForm(true);
-              }}
-              className="rounded-md bg-red-600 px-3 py-1 text-xs font-medium text-white hover:bg-red-700"
-            >
-              Report NC
-            </button>
-          )}
-        </div>
-
-        {ncs.length === 0 && (
-          <div className="px-6 py-8 text-center text-sm text-gray-500">
-            No non-conformances reported.
-          </div>
-        )}
-
-        {ncs.map((nc) => (
-          <div key={nc.id} className="flex items-center justify-between border-b border-gray-50 px-6 py-4 last:border-0">
-            <div className="flex-1">
-              <div className="flex items-center gap-2">
-                <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${severityColors[nc.severity] || "bg-gray-100 text-gray-700"}`}>
-                  {nc.severity}
-                </span>
-                <span className="text-xs text-gray-500">{nc.nc_type}</span>
-              </div>
-              <p className="mt-1 text-sm text-gray-800">{nc.description}</p>
-              <p className="mt-0.5 text-xs text-gray-400">
-                {nc.reported_by_name} · {new Date(nc.created_at).toLocaleDateString()}
-              </p>
-            </div>
-            <div className="flex items-center gap-3">
-              <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${ncStatusColors[nc.status] || "bg-gray-100 text-gray-700"}`}>
-                {nc.status.replace(/_/g, " ")}
-              </span>
-              <Link
-                to={`/non-conformances/${nc.id}`}
-                className="text-xs font-medium text-indigo-600 hover:text-indigo-800"
-              >
-                View
-              </Link>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Inspection Modal */}
-      {inspTemplate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="w-full max-w-lg rounded-lg bg-white p-6 shadow-lg">
-            <h2 className="mb-4 text-lg font-bold text-gray-800">
-              Log Inspection — {inspTemplate.name}
-            </h2>
-            <form onSubmit={handleLogInspection} className="space-y-4">
-              {inspTemplate.checks.map((check) => (
-                <div key={check.checkName}>
-                  <label className="mb-1 block text-sm font-medium text-gray-700">
-                    {check.checkName}
-                    {check.unit && <span className="text-gray-400"> ({check.unit})</span>}
-                    {check.specMin !== null && check.specMax !== null && (
-                      <span className="ml-1 text-xs text-gray-400">
-                        [{check.specMin} – {check.specMax}]
-                      </span>
+          {wo.routing.length === 0 ? (
+            <EmptyState icon={<Factory className="h-5 w-5" aria-hidden />} title="No routing steps" />
+          ) : (
+            <ol className="p-2 sm:p-3">
+              {wo.routing.map((step, index) => {
+                const isInProgress = step.status === "IN_PROGRESS";
+                const isPending = step.status === "PENDING";
+                return (
+                  <li key={step.id} className="relative flex flex-col gap-3 px-3 py-4 sm:flex-row sm:items-start sm:justify-between">
+                    {index < wo.routing.length - 1 && (
+                      <span className="absolute left-8 top-14 h-[calc(100%-28px)] w-px bg-slate-200" aria-hidden />
                     )}
-                  </label>
-                  {check.type === "numeric" && (
-                    <input
-                      type="number"
-                      step="any"
-                      required={check.required}
-                      value={inspValues[check.checkName] as string}
-                      onChange={(e) =>
-                        setInspValues((v) => ({ ...v, [check.checkName]: e.target.value }))
-                      }
-                      className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
-                      placeholder={`${check.specMin ?? "—"} – ${check.specMax ?? "—"}`}
-                    />
-                  )}
-                  {check.type === "pass_fail" && (
-                    <div className="flex gap-4">
-                      {["pass", "fail"].map((opt) => (
-                        <label key={opt} className="flex items-center gap-1.5 text-sm">
-                          <input
-                            type="radio"
-                            name={check.checkName}
-                            value={opt}
-                            checked={inspValues[check.checkName] === opt}
-                            onChange={() =>
-                              setInspValues((v) => ({ ...v, [check.checkName]: opt }))
-                            }
-                            className="text-indigo-600 focus:ring-indigo-500"
-                          />
-                          {opt === "pass" ? "Pass" : "Fail"}
-                        </label>
-                      ))}
+                    <div className="flex flex-1 gap-4">
+                      <div
+                        className={cn(
+                          "flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-2 text-sm font-bold",
+                          step.status === "COMPLETED"
+                            ? "border-emerald-200 bg-emerald-50 text-emerald-600"
+                            : step.status === "IN_PROGRESS"
+                              ? "border-indigo-200 bg-indigo-50 text-indigo-600"
+                              : "border-slate-200 bg-slate-50 text-slate-400",
+                        )}
+                      >
+                        {step.sequence_number}
+                      </div>
+                      <div className="min-w-0 flex-1 pt-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="font-semibold text-slate-900">{step.step_name}</h3>
+                          <StatusBadge status={titleCase(step.status)} map={stepStatus} />
+                        </div>
+                        {step.started_at && (
+                          <p className="mt-0.5 text-xs text-slate-400">
+                            Started {formatDateTime(step.started_at)}
+                            {step.completed_at && <> · Completed {formatDateTime(step.completed_at)}</>}
+                          </p>
+                        )}
+                        {step.notes && <p className="mt-0.5 text-xs text-slate-500">Notes: {step.notes}</p>}
+                      </div>
                     </div>
-                  )}
-                  {check.type === "boolean" && (
-                    <label className="flex items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={!!inspValues[check.checkName]}
-                        onChange={(e) =>
-                          setInspValues((v) => ({
-                            ...v,
-                            [check.checkName]: e.target.checked,
-                          }))
-                        }
-                        className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
-                      />
-                      Pass
-                    </label>
-                  )}
-                  {check.type === "visual" && (
-                    <textarea
-                      required={check.required}
-                      value={inspValues[check.checkName] as string}
-                      onChange={(e) =>
-                        setInspValues((v) => ({ ...v, [check.checkName]: e.target.value }))
-                      }
-                      className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
-                      rows={2}
-                      placeholder="Visual inspection notes…"
-                    />
-                  )}
+                    <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+                      {isPending && canAct && (
+                        <Button size="sm" onClick={() => handleStartStep(step.id)}>
+                          Start
+                        </Button>
+                      )}
+                      {isInProgress && (
+                        <>
+                          <Button size="sm" variant="danger" onClick={() => handleCompleteStep(step.id)}>
+                            Complete
+                          </Button>
+                          <Button size="sm" variant="outline" onClick={() => openProdForm(step.id)}>
+                            Log Production
+                          </Button>
+                          <Button size="sm" variant="outline" onClick={() => openInspectionModal(step.id, step.step_id)}>
+                            Log Inspection
+                          </Button>
+                        </>
+                      )}
+                      {(step.status === "COMPLETED" || step.status === "SKIPPED") && (
+                        <Button size="sm" variant="outline" onClick={() => openInspectionModal(step.id, step.step_id)}>
+                          Log Inspection
+                        </Button>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </Card>
+      )}
+
+      {activeTab === "inspections" && (
+        <Card noPadding>
+          <div className="border-b border-slate-100 px-5 py-4">
+            <h2 className="text-sm font-semibold text-slate-900">Inspections ({inspections.length})</h2>
+          </div>
+          {inspections.length === 0 ? (
+            <EmptyState
+              icon={<FlaskConical className="h-5 w-5" aria-hidden />}
+              title="No inspections logged"
+              description="Use 'Log Inspection' on an in-progress or completed routing step."
+            />
+          ) : (
+            <div className="divide-y divide-slate-50">
+              {inspections.map((ins) => (
+                <div key={ins.id} className="px-5 py-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-medium text-slate-800">{ins.template_name || "Inspection"}</span>
+                    <Badge variant={ins.overall_result === "PASS" ? "success" : "danger"}>
+                      {ins.overall_result}
+                    </Badge>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-400">{formatDateTime(ins.created_at)}</p>
+                  <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
+                    {ins.result.map((r, i) => (
+                      <div key={i} className="flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs">
+                        <span className="text-slate-500">{r.checkName}:</span>
+                        <span className="font-medium text-slate-700">{String(r.value)}</span>
+                        {r.passed ? (
+                          <CircleCheck className="ml-auto h-3.5 w-3.5 text-emerald-600" aria-hidden />
+                        ) : (
+                          <CircleX className="ml-auto h-3.5 w-3.5 text-red-600" aria-hidden />
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                  {ins.notes && <p className="mt-1 text-xs text-slate-400">Notes: {ins.notes}</p>}
                 </div>
               ))}
-              <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700">Notes</label>
-                <input
-                  type="text"
-                  value={inspNotes}
-                  onChange={(e) => setInspNotes(e.target.value)}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
-                  placeholder="Optional"
-                />
-              </div>
-              {inspError && <p className="text-sm text-red-600">{inspError}</p>}
-              <div className="flex justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={resetInspectionModal}
-                  className="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={inspSubmitting}
-                  className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
-                >
-                  {inspSubmitting ? "Saving…" : "Submit Inspection"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+            </div>
+          )}
+        </Card>
       )}
 
-      {/* Issue Material Modal */}
-      {showIssueForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="w-full max-w-lg rounded-lg bg-white p-6 shadow-lg">
-            <h2 className="mb-4 text-lg font-bold text-gray-800">Issue Material</h2>
-            <form onSubmit={handleIssueMaterial} className="space-y-4">
-              <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700">Lot</label>
-                <select required value={issueLotId} onChange={(e) => setIssueLotId(e.target.value)}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
-                >
-                  <option value="">Select a lot…</option>
-                  {availableLots.map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {l.lot_number} — {l.material_name} ({l.quantity_remaining} remaining)
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700">Quantity</label>
-                <input type="number" required min={0.01} step="any" value={issueQty}
-                  onChange={(e) => setIssueQty(e.target.value)}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
-                  placeholder="50" />
-              </div>
-              <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700">Notes</label>
-                <textarea rows={2} value={issueNotes}
-                  onChange={(e) => setIssueNotes(e.target.value)}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
-                  placeholder="Optional" />
-              </div>
-              {issueError && <p className="text-sm text-red-600">{issueError}</p>}
-              <div className="flex justify-end gap-3">
-                <button type="button" onClick={() => setShowIssueForm(false)}
-                  className="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">Cancel</button>
-                <button type="submit" disabled={issueSubmitting}
-                  className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">
-                  {issueSubmitting ? "Issuing…" : "Issue Material"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {activeTab === "materials" && (
+        <Card
+          noPadding
+          title="Materials Issued"
+          subtitle="Lot traceability for this work order"
+          action={
+            canManageMaterials && (
+              <Button size="sm" variant="outline" onClick={openIssueModal} iconLeft={<Plus className="h-4 w-4" aria-hidden />}>
+                Issue Material
+              </Button>
+            )
+          }
+        >
+          <Table
+            columns={traceColumns}
+            data={traceability}
+            rowKey={(t) => t.id}
+            empty={
+              <EmptyState
+                icon={<PackagePlus className="h-5 w-5" aria-hidden />}
+                title="No materials issued"
+                description={canManageMaterials ? "Issue a lot from inventory to this work order." : undefined}
+              />
+            }
+          />
+        </Card>
       )}
 
-      {/* NC Form Modal */}
-      {showNCForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="w-full max-w-lg rounded-lg bg-white p-6 shadow-lg">
-            <h2 className="mb-4 text-lg font-bold text-gray-800">Report Non-Conformance</h2>
-            <form onSubmit={handleReportNC} className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="mb-1 block text-sm font-medium text-gray-700">NC Type</label>
-                  <select value={ncType} onChange={(e) => setNcType(e.target.value)}
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500">
-                    <option>Dimensional</option>
-                    <option>Visual</option>
-                    <option>Material</option>
-                    <option>Process</option>
-                  </select>
+      {activeTab === "ncs" && (
+        <Card
+          noPadding
+          title="Non-Conformances"
+          subtitle="Quality issues reported on this order"
+          action={
+            canAct && (
+              <Button size="sm" variant="danger" onClick={openNCForm} iconLeft={<Plus className="h-4 w-4" aria-hidden />}>
+                Report NC
+              </Button>
+            )
+          }
+        >
+          {ncs.length === 0 ? (
+            <EmptyState
+              icon={<ShieldAlert className="h-5 w-5" aria-hidden />}
+              title="No non-conformances"
+              description="Quality looks good on this work order."
+            />
+          ) : (
+            <div className="divide-y divide-slate-50">
+              {ncs.map((nc) => (
+                <div key={nc.id} className="flex items-center justify-between gap-3 px-5 py-4">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant={severityStatus[nc.severity] ?? "neutral"} size="sm">
+                        {nc.severity}
+                      </Badge>
+                      <span className="text-xs text-slate-500">{nc.nc_type}</span>
+                    </div>
+                    <p className="mt-1 text-sm text-slate-800">{nc.description}</p>
+                    <p className="mt-0.5 text-xs text-slate-400">
+                      {nc.reported_by_name} · {formatDate(nc.created_at)}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-3">
+                    <StatusBadge status={titleCase(nc.status)} map={ncStatus} />
+                    <a
+                      href={`/non-conformances/${nc.id}`}
+                      className="text-xs font-medium text-indigo-600 transition hover:text-indigo-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-lg"
+                    >
+                      View
+                    </a>
+                  </div>
                 </div>
-                <div>
-                  <label className="mb-1 block text-sm font-medium text-gray-700">Severity</label>
-                  <select value={ncSeverity} onChange={(e) => setNcSeverity(e.target.value)}
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500">
-                    <option>Critical</option>
-                    <option>Major</option>
-                    <option>Minor</option>
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700">Description</label>
-                <textarea required rows={3} value={ncDesc} onChange={(e) => setNcDesc(e.target.value)}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
-                  placeholder="Describe the non-conformance…" />
-              </div>
-              <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700">Image URLs</label>
-                <textarea rows={2} value={ncImageUrls} onChange={(e) => setNcImageUrls(e.target.value)}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
-                  placeholder="One URL per line (optional)" />
-              </div>
-              {ncError && <p className="text-sm text-red-600">{ncError}</p>}
-              <div className="flex justify-end gap-3">
-                <button type="button" onClick={() => setShowNCForm(false)}
-                  className="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">Cancel</button>
-                <button type="submit" disabled={ncSubmitting}
-                  className="rounded-md bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50">
-                  {ncSubmitting ? "Submitting…" : "Report NC"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+              ))}
+            </div>
+          )}
+        </Card>
       )}
+
+      {prodStepId && (
+        <Card>
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-slate-900">
+              Log Production — {wo.routing.find((s) => s.id === prodStepId)?.step_name}
+            </h3>
+            <Button variant="ghost" size="sm" onClick={() => setProdStepId("")}>
+              Cancel
+            </Button>
+          </div>
+          <form onSubmit={handleLogProduction} className="mt-4 grid gap-4 sm:grid-cols-3">
+            <Field label="Good Qty" htmlFor="prod-good" required>
+              <Input id="prod-good" type="number" required min={1} value={prodGood} onChange={(e) => setProdGood(e.target.value)} placeholder="0" />
+            </Field>
+            <Field label="Reject Qty" htmlFor="prod-reject">
+              <Input id="prod-reject" type="number" min={0} value={prodReject} onChange={(e) => setProdReject(e.target.value)} placeholder="0" />
+            </Field>
+            <Field label="Notes" htmlFor="prod-notes">
+              <Input id="prod-notes" value={prodNotes} onChange={(e) => setProdNotes(e.target.value)} placeholder="Optional" />
+            </Field>
+            {prodError && <p className="text-xs text-red-600 sm:col-span-3">{prodError}</p>}
+            <div className="flex justify-end gap-2 sm:col-span-3">
+              <Button type="submit">Log Production</Button>
+            </div>
+          </form>
+        </Card>
+      )}
+
+      <Modal
+        open={!!inspTemplate}
+        onClose={resetInspectionModal}
+        title={inspTemplate ? `Log Inspection — ${inspTemplate.name}` : "Log Inspection"}
+        description="Record measurements and results against the step's inspection template"
+      >
+        {inspTemplate && (
+          <form onSubmit={handleLogInspection} className="space-y-4">
+            {inspTemplate.checks.map((check) => (
+              <div key={check.checkName}>
+                <label className="mb-1.5 block text-sm font-medium text-slate-700">
+                  {check.checkName}
+                  {check.unit && <span className="text-slate-400"> ({check.unit})</span>}
+                  {check.specMin !== null && check.specMax !== null && (
+                    <span className="ml-1 text-xs text-slate-400">
+                      [{check.specMin} – {check.specMax}]
+                    </span>
+                  )}
+                </label>
+                {check.type === "numeric" && (
+                  <Input
+                    type="number"
+                    step="any"
+                    required={check.required}
+                    value={inspValues[check.checkName] as string}
+                    onChange={(e) => setInspValues((v) => ({ ...v, [check.checkName]: e.target.value }))}
+                    placeholder={`${check.specMin ?? "—"} – ${check.specMax ?? "—"}`}
+                  />
+                )}
+                {check.type === "pass_fail" && (
+                  <div className="flex gap-4">
+                    {["pass", "fail"].map((opt) => (
+                      <label key={opt} className="flex items-center gap-1.5 text-sm text-slate-700">
+                        <input
+                          type="radio"
+                          name={check.checkName}
+                          value={opt}
+                          checked={inspValues[check.checkName] === opt}
+                          onChange={() => setInspValues((v) => ({ ...v, [check.checkName]: opt }))}
+                          className="h-4 w-4 border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                        />
+                        {opt === "pass" ? "Pass" : "Fail"}
+                      </label>
+                    ))}
+                  </div>
+                )}
+                {check.type === "boolean" && (
+                  <label className="flex items-center gap-2 text-sm text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={!!inspValues[check.checkName]}
+                      onChange={(e) =>
+                        setInspValues((v) => ({ ...v, [check.checkName]: e.target.checked }))
+                      }
+                      className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                    Pass
+                  </label>
+                )}
+                {check.type === "visual" && (
+                  <Textarea
+                    required={check.required}
+                    value={inspValues[check.checkName] as string}
+                    onChange={(e) => setInspValues((v) => ({ ...v, [check.checkName]: e.target.value }))}
+                    rows={2}
+                    placeholder="Visual inspection notes…"
+                  />
+                )}
+              </div>
+            ))}
+            <Field label="Notes" htmlFor="insp-notes">
+              <Input id="insp-notes" value={inspNotes} onChange={(e) => setInspNotes(e.target.value)} placeholder="Optional" />
+            </Field>
+            {inspError && <p className="text-sm text-red-600">{inspError}</p>}
+            <div className="flex justify-end gap-3 pt-2">
+              <Button variant="outline" onClick={resetInspectionModal}>
+                Cancel
+              </Button>
+              <Button type="submit" loading={inspSubmitting}>
+                {inspSubmitting ? "Saving…" : "Submit Inspection"}
+              </Button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      <Modal
+        open={showIssueForm}
+        onClose={() => setShowIssueForm(false)}
+        title="Issue Material"
+        description="Issue a lot from inventory to this work order"
+      >
+        <form onSubmit={handleIssueMaterial} className="space-y-4">
+          <Field label="Lot" htmlFor="issue-lot" required>
+            <Select id="issue-lot" required value={issueLotId} onChange={(e) => setIssueLotId(e.target.value)}>
+              <option value="">Select a lot…</option>
+              {availableLots.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.lot_number} — {l.material_name} ({l.quantity_remaining} remaining)
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Quantity" htmlFor="issue-qty" required>
+            <Input id="issue-qty" type="number" required min={0.01} step="any" value={issueQty} onChange={(e) => setIssueQty(e.target.value)} placeholder="50" />
+          </Field>
+          <Field label="Notes" htmlFor="issue-notes">
+            <Textarea id="issue-notes" rows={2} value={issueNotes} onChange={(e) => setIssueNotes(e.target.value)} placeholder="Optional" />
+          </Field>
+          {issueError && <p className="text-sm text-red-600">{issueError}</p>}
+          <div className="flex justify-end gap-3 pt-2">
+            <Button variant="outline" onClick={() => setShowIssueForm(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={issueSubmitting}>
+              {issueSubmitting ? "Issuing…" : "Issue Material"}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={showNCForm}
+        onClose={() => setShowNCForm(false)}
+        title="Report Non-Conformance"
+        description="Log a quality issue on this work order"
+      >
+        <form onSubmit={handleReportNC} className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="NC Type" htmlFor="nc-type">
+              <Select id="nc-type" value={ncType} onChange={(e) => setNcType(e.target.value)}>
+                <option>Dimensional</option>
+                <option>Visual</option>
+                <option>Material</option>
+                <option>Process</option>
+              </Select>
+            </Field>
+            <Field label="Severity" htmlFor="nc-severity">
+              <Select id="nc-severity" value={ncSeverity} onChange={(e) => setNcSeverity(e.target.value)}>
+                <option>Critical</option>
+                <option>Major</option>
+                <option>Minor</option>
+              </Select>
+            </Field>
+          </div>
+          <Field label="Description" htmlFor="nc-desc" required>
+            <Textarea id="nc-desc" required rows={3} value={ncDesc} onChange={(e) => setNcDesc(e.target.value)} placeholder="Describe the non-conformance…" />
+          </Field>
+          <Field label="Image URLs" htmlFor="nc-images" help="One URL per line">
+            <Textarea id="nc-images" rows={2} value={ncImageUrls} onChange={(e) => setNcImageUrls(e.target.value)} placeholder="One URL per line (optional)" />
+          </Field>
+          {ncError && <p className="text-sm text-red-600">{ncError}</p>}
+          <div className="flex justify-end gap-3 pt-2">
+            <Button variant="outline" onClick={() => setShowNCForm(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="danger" loading={ncSubmitting}>
+              {ncSubmitting ? "Submitting…" : "Report NC"}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

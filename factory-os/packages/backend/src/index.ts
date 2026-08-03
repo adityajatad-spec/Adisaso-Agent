@@ -18,6 +18,8 @@ import analyticsRouter from "./routes/analytics.js";
 import assetRouter from "./routes/assets.js";
 import toolRouter from "./routes/tools.js";
 import maintenanceRouter from "./routes/maintenance.js";
+import workforceRouter from "./routes/workforce.js";
+import onboardingRouter from "./routes/onboarding.js";
 
 const app = express();
 const PORT = process.env.PORT ?? 4000;
@@ -57,6 +59,8 @@ app.use("/api/analytics", analyticsRouter);
 app.use("/api/assets", assetRouter);
 app.use("/api/tools", toolRouter);
 app.use("/api/maintenance", maintenanceRouter);
+app.use("/api", workforceRouter);
+app.use("/api/onboarding", onboardingRouter);
 
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   const status = err.statusCode ?? 500;

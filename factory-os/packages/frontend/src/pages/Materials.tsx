@@ -1,7 +1,17 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import api from "../lib/api";
+import { useNavigate } from "react-router-dom";
+import { Box, Layers, Package, Plus, Search } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
+import api from "../lib/api";
+import PageHeader from "../components/ui/PageHeader";
+import Card from "../components/ui/Card";
+import Button from "../components/ui/Button";
+import Modal from "../components/ui/Modal";
+import Badge from "../components/ui/Badge";
+import Table, { type Column } from "../components/ui/Table";
+import EmptyState from "../components/ui/EmptyState";
+import { Field, Input, Textarea } from "../components/ui/Input";
+import { Skeleton } from "../components/ui/Skeleton";
 
 interface Material {
   id: string;
@@ -15,11 +25,13 @@ interface Material {
 
 export default function Materials() {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [materials, setMaterials] = useState<Material[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [showForm, setShowForm] = useState(false);
+  const [search, setSearch] = useState("");
 
   const [formName, setFormName] = useState("");
   const [formCode, setFormCode] = useState("");
@@ -28,6 +40,8 @@ export default function Materials() {
   const [formAttributes, setFormAttributes] = useState("");
   const [formError, setFormError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  const isAdmin = user?.role === "admin";
 
   async function fetchMaterials() {
     setError("");
@@ -94,153 +108,180 @@ export default function Materials() {
     }
   }
 
+  const filtered = materials.filter((m) => {
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      m.name.toLowerCase().includes(q) ||
+      (m.code ?? "").toLowerCase().includes(q)
+    );
+  });
+
+  const columns: Column<Material>[] = [
+    {
+      header: "Name",
+      accessor: (m) => (
+        <div className="flex items-center gap-3">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500">
+            <Box className="h-4 w-4" aria-hidden />
+          </div>
+          <div>
+            <span className="font-medium text-slate-800">{m.name}</span>
+            {m.code && <span className="block text-xs text-slate-400">{m.code}</span>}
+          </div>
+        </div>
+      ),
+    },
+    {
+      header: "Unit",
+      accessor: (m) => <span className="text-slate-500">{m.unit || "—"}</span>,
+      hideOnMobile: true,
+    },
+    {
+      header: "Stock",
+      accessor: (m) => {
+        const low = Number(m.current_stock) <= (m.min_stock_level ?? 0);
+        return (
+          <div className="flex items-center gap-2">
+            <span className={low ? "font-semibold text-red-600" : "font-semibold text-slate-800"}>
+              {m.current_stock}
+            </span>
+            {low && <Badge variant="danger" size="sm">Low</Badge>}
+          </div>
+        );
+      },
+    },
+    {
+      header: "Min Stock Level",
+      accessor: (m) => <span className="text-slate-500">{m.min_stock_level ?? "—"}</span>,
+      hideOnMobile: true,
+    },
+    {
+      header: "Lots",
+      accessor: (m) => (
+        <span className="inline-flex items-center gap-1 text-slate-500">
+          <Layers className="h-3.5 w-3.5" aria-hidden />
+          View
+        </span>
+      ),
+      hideOnMobile: true,
+    },
+  ];
+
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-gray-800">Materials</h1>
-        {user?.role === "admin" && (
-          <button
-            onClick={openCreateModal}
-            className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-indigo-700"
-          >
-            + Add Material
-          </button>
-        )}
-      </div>
+      <PageHeader
+        title="Materials"
+        subtitle="Raw materials and their current inventory levels"
+        actions={
+          isAdmin && (
+            <Button onClick={openCreateModal} iconLeft={<Plus className="h-4 w-4" aria-hidden />}>
+              Add Material
+            </Button>
+          )
+        }
+      />
 
       {success && (
-        <div className="mb-4 rounded-md bg-green-50 px-4 py-3 text-sm text-green-700">
+        <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
           {success}
         </div>
       )}
 
       {error && (
-        <div className="mb-4 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {error}
         </div>
       )}
 
-      {loading ? (
-        <p className="text-gray-500">Loading materials…</p>
-      ) : materials.length === 0 ? (
-        <p className="text-gray-500">No materials yet.</p>
-      ) : (
-        <div className="overflow-x-auto rounded-lg bg-white shadow-sm">
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-b border-gray-100 text-gray-500">
-                <th className="px-4 py-3 font-medium">Name</th>
-                <th className="px-4 py-3 font-medium">Code</th>
-                <th className="px-4 py-3 font-medium">Unit</th>
-                <th className="px-4 py-3 font-medium">Current Stock</th>
-                <th className="px-4 py-3 font-medium">Min Stock Level</th>
-                <th className="px-4 py-3 font-medium" />
-              </tr>
-            </thead>
-            <tbody>
-              {materials.map((m) => (
-                <tr key={m.id} className="border-b border-gray-50 hover:bg-gray-50">
-                  <td className="px-4 py-3 font-medium text-gray-800">{m.name}</td>
-                  <td className="px-4 py-3 text-gray-600">{m.code || "—"}</td>
-                  <td className="px-4 py-3 text-gray-600">{m.unit || "—"}</td>
-                  <td className="px-4 py-3">
-                    <span className={`font-medium ${Number(m.current_stock) <= (m.min_stock_level ?? 0) ? "text-red-600" : "text-gray-800"}`}>
-                      {m.current_stock}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-gray-600">{m.min_stock_level ?? "—"}</td>
-                  <td className="px-4 py-3">
-                    <Link
-                      to={`/materials/${m.id}`}
-                      className="text-sm font-medium text-indigo-600 hover:text-indigo-800"
-                    >
-                      View
-                    </Link>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {showForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="w-full max-w-lg rounded-lg bg-white p-6 shadow-lg">
-            <h2 className="mb-4 text-lg font-bold text-gray-800">Add Material</h2>
-            <form onSubmit={handleCreate} className="space-y-4">
-              <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700">Name</label>
-                <input
-                  type="text" required value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
-                  placeholder="Aluminum 6061"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="mb-1 block text-sm font-medium text-gray-700">Code</label>
-                  <input
-                    type="text" value={formCode}
-                    onChange={(e) => setFormCode(e.target.value)}
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
-                    placeholder="AL6061"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-sm font-medium text-gray-700">Unit</label>
-                  <input
-                    type="text" value={formUnit}
-                    onChange={(e) => setFormUnit(e.target.value)}
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
-                    placeholder="kg"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="mb-1 block text-sm font-medium text-gray-700">Min Stock Level</label>
-                  <input
-                    type="number" min={0} value={formMinStock}
-                    onChange={(e) => setFormMinStock(e.target.value)}
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
-                    placeholder="0"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700">
-                  Attributes <span className="text-gray-400">(JSON, optional)</span>
-                </label>
-                <textarea
-                  rows={3} value={formAttributes}
-                  onChange={(e) => setFormAttributes(e.target.value)}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm font-mono focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
-                  placeholder='{"grade": "T6", "diameter": 50}'
-                />
-              </div>
-              {formError && <p className="text-sm text-red-600">{formError}</p>}
-              <div className="flex justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={() => setShowForm(false)}
-                  className="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
-                >
-                  {submitting ? "Creating…" : "Create"}
-                </button>
-              </div>
-            </form>
+      <Card noPadding>
+        {loading ? (
+          <div className="space-y-3 p-5">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <Skeleton key={i} className="h-10 rounded-lg" />
+            ))}
           </div>
-        </div>
-      )}
+        ) : filtered.length === 0 ? (
+          <EmptyState
+            icon={<Package className="h-5 w-5" aria-hidden />}
+            title={materials.length === 0 ? "No materials yet" : "No materials match your search"}
+            description={materials.length === 0 ? "Add a material to start tracking inventory." : undefined}
+            action={
+              materials.length === 0 && isAdmin ? (
+                <Button onClick={openCreateModal} iconLeft={<Plus className="h-4 w-4" aria-hidden />}>
+                  Add Material
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : (
+          <>
+            {materials.length > 4 && (
+              <div className="border-b border-slate-100 p-4">
+                <div className="relative max-w-sm">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
+                  <Input
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search materials…"
+                    className="pl-9"
+                    aria-label="Search materials"
+                  />
+                </div>
+              </div>
+            )}
+            <Table
+              columns={columns}
+              data={filtered}
+              rowKey={(m) => m.id}
+              onRowClick={(m) => navigate(`/materials/${m.id}`)}
+            />
+          </>
+        )}
+      </Card>
+
+      <Modal
+        open={showForm}
+        onClose={() => setShowForm(false)}
+        title="Add Material"
+        description="Register a raw material in inventory"
+      >
+        <form onSubmit={handleCreate} className="space-y-4">
+          <Field label="Name" htmlFor="mat-name" required>
+            <Input id="mat-name" required value={formName} onChange={(e) => setFormName(e.target.value)} placeholder="Aluminum 6061" />
+          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Code" htmlFor="mat-code">
+              <Input id="mat-code" value={formCode} onChange={(e) => setFormCode(e.target.value)} placeholder="AL6061" />
+            </Field>
+            <Field label="Unit" htmlFor="mat-unit">
+              <Input id="mat-unit" value={formUnit} onChange={(e) => setFormUnit(e.target.value)} placeholder="kg" />
+            </Field>
+          </div>
+          <Field label="Min Stock Level" htmlFor="mat-min">
+            <Input id="mat-min" type="number" min={0} value={formMinStock} onChange={(e) => setFormMinStock(e.target.value)} placeholder="0" />
+          </Field>
+          <Field label="Attributes" htmlFor="mat-attrs" help="Optional JSON">
+            <Textarea
+              id="mat-attrs"
+              rows={3}
+              value={formAttributes}
+              onChange={(e) => setFormAttributes(e.target.value)}
+              className="font-mono text-xs"
+              placeholder='{"grade": "T6", "diameter": 50}'
+            />
+          </Field>
+          {formError && <p className="text-sm text-red-600">{formError}</p>}
+          <div className="flex justify-end gap-3 pt-2">
+            <Button variant="outline" onClick={() => setShowForm(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={submitting}>
+              {submitting ? "Creating…" : "Create"}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

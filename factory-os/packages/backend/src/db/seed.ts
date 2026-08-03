@@ -34,8 +34,11 @@ async function seed() {
     [tenant.id, "admin@demo.com"],
   );
 
+  let adminUser: { id: string; email: string; full_name: string; role: string };
+
   if (existingUsers.length > 0) {
-    console.log(`[seed] User already exists: ${existingUsers[0].email} (${existingUsers[0].id})`);
+    adminUser = existingUsers[0];
+    console.log(`[seed] User already exists: ${adminUser.email} (${adminUser.id})`);
   } else {
     const { rows: userRows } = await pool.query(
       `INSERT INTO users (tenant_id, email, password_hash, full_name, role)
@@ -43,7 +46,8 @@ async function seed() {
        RETURNING id, email, full_name, role`,
       [tenant.id, "admin@demo.com", passwordHash, "Demo Admin", "admin"],
     );
-    console.log(`[seed] User created: ${userRows[0].email} (${userRows[0].id})`);
+    adminUser = userRows[0];
+    console.log(`[seed] User created: ${adminUser.email} (${adminUser.id})`);
   }
 
   // Process definition — find or create
@@ -312,6 +316,100 @@ async function seed() {
     console.log("[seed] Tool created: Digital Caliper (calibration due 2026-08-30)");
   } else {
     console.log("[seed] Tool already exists: Digital Caliper");
+  }
+
+  // ── Workforce: Shifts ──
+  const { rows: existingShifts } = await pool.query(
+    `SELECT id, name FROM shifts WHERE tenant_id = $1 AND name = ANY($2)`,
+    [tenant.id, ["Morning Shift", "Night Shift"]],
+  );
+  const existingShiftNames = new Set(existingShifts.map((s: { name: string }) => s.name));
+
+  let morningShift: { id: string; name: string } | undefined = existingShifts.find((s: { name: string }) => s.name === "Morning Shift");
+  if (!morningShift && !existingShiftNames.has("Morning Shift")) {
+    const { rows } = await pool.query(
+      `INSERT INTO shifts (tenant_id, name, start_time, end_time)
+       VALUES ($1, $2, $3, $4)
+       RETURNING id, name`,
+      [tenant.id, "Morning Shift", "06:00", "14:00"],
+    );
+    morningShift = rows[0];
+    console.log(`[seed] Shift created: ${morningShift!.name} (${morningShift!.id})`);
+  } else {
+    morningShift = existingShifts.find((s: { name: string }) => s.name === "Morning Shift");
+    console.log("[seed] Shift already exists: Morning Shift");
+  }
+
+  if (!existingShiftNames.has("Night Shift")) {
+    await pool.query(
+      `INSERT INTO shifts (tenant_id, name, start_time, end_time)
+       VALUES ($1, $2, $3, $4)`,
+      [tenant.id, "Night Shift", "14:00", "22:00"],
+    );
+    console.log("[seed] Shift created: Night Shift");
+  } else {
+    console.log("[seed] Shift already exists: Night Shift");
+  }
+
+  // ── Workforce: Employee profile for demo admin ──
+  const { rows: existingProfiles } = await pool.query(
+    `SELECT ep.id, ep.user_id, ep.employee_code
+     FROM employee_profiles ep
+     WHERE ep.tenant_id = $1 AND ep.user_id = $2`,
+    [tenant.id, adminUser.id],
+  );
+
+  let adminProfile: { id: string; user_id: string; employee_code: string } | undefined = existingProfiles[0];
+  if (!adminProfile) {
+    const { rows: profileRows } = await pool.query(
+      `INSERT INTO employee_profiles (tenant_id, user_id, employee_code, phone, hire_date)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id, user_id, employee_code`,
+      [tenant.id, adminUser.id, "EMP-001", "+1 555-0100", "2024-01-15"],
+    );
+    adminProfile = profileRows[0];
+    console.log(`[seed] Employee profile created: ${adminProfile!.employee_code} (${adminProfile!.id})`);
+  } else {
+    console.log(`[seed] Employee profile already exists: ${adminProfile.employee_code}`);
+  }
+
+  // ── Workforce: Assign admin to Morning Shift today ──
+  if (morningShift && adminProfile) {
+    const today = new Date().toISOString().slice(0, 10);
+    const { rows: existingAssignments } = await pool.query(
+      `SELECT id FROM shift_assignments
+       WHERE tenant_id = $1 AND employee_id = $2 AND assigned_date = $3`,
+      [tenant.id, adminProfile.id, today],
+    );
+    if (existingAssignments.length === 0) {
+      await pool.query(
+        `INSERT INTO shift_assignments (tenant_id, employee_id, shift_id, assigned_date)
+         VALUES ($1, $2, $3, $4)`,
+        [tenant.id, adminProfile.id, morningShift.id, today],
+      );
+      console.log(`[seed] Shift assignment created: ${adminProfile.employee_code} → ${morningShift.name} (${today})`);
+    } else {
+      console.log("[seed] Shift assignment already exists for today");
+    }
+  }
+
+  // ── Workforce: Skill certification ──
+  if (adminProfile) {
+    const { rows: existingSkills } = await pool.query(
+      `SELECT id FROM skill_certifications
+       WHERE tenant_id = $1 AND employee_id = $2 AND skill_name = $3`,
+      [tenant.id, adminProfile.id, "CNC Operation"],
+    );
+    if (existingSkills.length === 0) {
+      await pool.query(
+        `INSERT INTO skill_certifications (tenant_id, employee_id, skill_name, certification_number, issued_date, expiry_date)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [tenant.id, adminProfile.id, "CNC Operation", "CERT-2026-0001", "2026-08-01", "2027-08-01"],
+      );
+      console.log("[seed] Skill certification created: CNC Operation (valid 1 year)");
+    } else {
+      console.log("[seed] Skill certification already exists, skipped");
+    }
   }
 
   await pool.end();

@@ -1,7 +1,20 @@
 import { useEffect, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
-import api from "../lib/api";
+import { useNavigate, useParams } from "react-router-dom";
+import { ArrowLeft, Box, Layers, PackagePlus, ShieldAlert, Truck } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
+import api from "../lib/api";
+import PageHeader from "../components/ui/PageHeader";
+import Card from "../components/ui/Card";
+import Button from "../components/ui/Button";
+import Modal from "../components/ui/Modal";
+import Tabs from "../components/ui/Tabs";
+import Badge from "../components/ui/Badge";
+import StatusBadge from "../components/ui/StatusBadge";
+import Table, { type Column } from "../components/ui/Table";
+import EmptyState from "../components/ui/EmptyState";
+import { Field, Input } from "../components/ui/Input";
+import { Skeleton, SkeletonText } from "../components/ui/Skeleton";
+import { formatDate, lotStatus } from "../lib/statusMaps";
 
 interface Material {
   id: string;
@@ -39,15 +52,8 @@ interface Issue {
   notes: string | null;
 }
 
-const lotStatusColors: Record<string, string> = {
-  RECEIVED: "bg-blue-100 text-blue-700",
-  INSPECTION: "bg-yellow-100 text-yellow-700",
-  APPROVED: "bg-green-100 text-green-700",
-  REJECTED: "bg-red-100 text-red-700",
-};
-
 export default function MaterialDetail() {
-  const { id } = useParams<{ id: string }>();
+  const { id = "" } = useParams<{ id: string }>();
   const { user } = useAuth();
   const navigate = useNavigate();
 
@@ -56,6 +62,7 @@ export default function MaterialDetail() {
   const [issues, setIssues] = useState<Issue[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [activeTab, setActiveTab] = useState("lots");
 
   const [showReceiveForm, setShowReceiveForm] = useState(false);
   const [recLotNumber, setRecLotNumber] = useState("");
@@ -88,7 +95,7 @@ export default function MaterialDetail() {
   async function fetchIssues() {
     try {
       const { data } = await api.get(`/materials/issues`);
-      setIssues(data.filter((i: Issue) => i.lot_id === lots.find((l) => l.id === i.lot_id)?.id || lots.some((l) => l.id === i.lot_id)));
+      setIssues(data.filter((i: Issue) => lots.some((l) => l.id === i.lot_id)));
     } catch {
       // non-critical
     }
@@ -135,243 +142,244 @@ export default function MaterialDetail() {
     }
   }
 
-  const materialIssues = issues.filter((i) => lots.some((l) => l.id === i.lot_id));
+  const isAdmin = user?.role === "admin";
+  const isLow = Number(material?.current_stock ?? 0) <= (material?.min_stock_level ?? 0);
+
+  const lotColumns: Column<Lot>[] = [
+    { header: "Lot #", accessor: (l) => <span className="font-medium text-slate-800">{l.lot_number}</span> },
+    { header: "Supplier", accessor: (l) => <span className="text-slate-600">{l.supplier_name || "—"}</span>, hideOnMobile: true },
+    { header: "Received", accessor: (l) => <span className="text-slate-600">{formatDate(l.received_date)}</span>, hideOnMobile: true },
+    { header: "Qty Received", accessor: (l) => <span className="text-slate-800">{l.quantity_received}</span> },
+    {
+      header: "Qty Remaining",
+      accessor: (l) => (
+        <span className={Number(l.quantity_remaining) <= 0 ? "font-medium text-red-600" : "font-medium text-slate-800"}>
+          {l.quantity_remaining}
+        </span>
+      ),
+    },
+    { header: "Status", accessor: (l) => <StatusBadge status={l.status} map={lotStatus} /> },
+  ];
+
+  const issueColumns: Column<Issue>[] = [
+    { header: "Date", accessor: (i) => <span className="text-slate-600">{formatDate(i.issued_date)}</span> },
+    { header: "Lot #", accessor: (i) => <span className="font-medium text-slate-800">{i.lot_number}</span> },
+    { header: "Quantity", accessor: (i) => <span className="text-slate-800">{i.quantity}</span> },
+    { header: "Issued By", accessor: (i) => <span className="text-slate-600">{i.issued_by_name}</span>, hideOnMobile: true },
+    { header: "Notes", accessor: (i) => <span className="text-slate-500">{i.notes || "—"}</span>, hideOnMobile: true },
+  ];
 
   if (loading && !material) {
-    return <p className="text-gray-500">Loading material…</p>;
+    return (
+      <div className="space-y-6">
+        <Skeleton className="h-8 w-64" />
+        <Card>
+          <SkeletonText lines={3} />
+        </Card>
+        <Card>
+          <SkeletonText lines={5} />
+        </Card>
+      </div>
+    );
   }
 
   if (error && !material) {
     return (
-      <div>
-        <p className="mb-4 text-red-600">{error}</p>
-        <button
-          onClick={() => navigate("/materials")}
-          className="rounded-md bg-gray-200 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-300"
-        >
-          ← Back to Materials
-        </button>
-      </div>
+      <Card>
+        <EmptyState
+          icon={<ShieldAlert className="h-5 w-5" aria-hidden />}
+          title="Failed to load material"
+          description={error}
+          action={
+            <Button variant="outline" onClick={() => navigate("/materials")} iconLeft={<ArrowLeft className="h-4 w-4" aria-hidden />}>
+              Back to Materials
+            </Button>
+          }
+        />
+      </Card>
     );
   }
 
   if (!material) return null;
 
   return (
-    <div>
-      <button
-        onClick={() => navigate("/materials")}
-        className="mb-4 flex items-center gap-1 text-sm font-medium text-indigo-600 hover:text-indigo-800"
-      >
-        ← Back to Materials
-      </button>
+    <div className="space-y-6">
+      <div className="mb-1">
+        <button
+          onClick={() => navigate("/materials")}
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 transition hover:text-indigo-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-lg"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden />
+          Materials
+        </button>
+      </div>
 
       {error && (
-        <div className="mb-4 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <span>{error}</span>
+          <Button variant="ghost" size="sm" className="text-red-600" onClick={() => setError("")}>
+            Dismiss
+          </Button>
         </div>
       )}
 
-      {/* Material Info */}
-      <div className="mb-6 rounded-lg bg-white p-6 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-800">{material.name}</h1>
-            <p className="mt-1 text-sm text-gray-500">
-              {material.code && `${material.code} · `}
-              {material.unit && `Unit: ${material.unit}`}
-            </p>
-          </div>
-          <div className="text-right">
-            <p className="text-sm text-gray-500">Current Stock</p>
-            <p className={`text-2xl font-bold ${Number(material.current_stock) <= (material.min_stock_level ?? 0) ? "text-red-600" : "text-green-600"}`}>
-              {material.current_stock} {material.unit || ""}
-            </p>
-            {material.min_stock_level !== null && (
-              <p className="text-xs text-gray-400">Min: {material.min_stock_level}</p>
+      <PageHeader
+        title={material.name}
+        subtitle={
+          <>
+            {material.code && <span className="font-mono text-xs">{material.code}</span>}
+            {material.unit && <span className="ml-3">Unit: {material.unit}</span>}
+          </>
+        }
+        actions={
+          <div className="flex items-center gap-3">
+            <div className="text-right">
+              <p className="text-xs text-slate-500">Current Stock</p>
+              <p className={`text-2xl font-bold ${isLow ? "text-red-600" : "text-emerald-600"}`}>
+                {material.current_stock} {material.unit || ""}
+              </p>
+              {material.min_stock_level !== null && (
+                <p className="text-xs text-slate-400">Min: {material.min_stock_level}</p>
+              )}
+            </div>
+            {isAdmin && (
+              <Button
+                onClick={() => {
+                  setRecLotNumber("");
+                  setRecSupplier("");
+                  setRecQuantity("");
+                  setRecCertNumber("");
+                  setRecCertUrl("");
+                  setRecNotes("");
+                  setRecError("");
+                  setShowReceiveForm(true);
+                }}
+                iconLeft={<Truck className="h-4 w-4" aria-hidden />}
+              >
+                Receive Lot
+              </Button>
             )}
           </div>
-        </div>
-        {material.attributes && Object.keys(material.attributes).length > 0 && (
-          <div className="mt-4 text-sm text-gray-600">
-            <span className="font-medium text-gray-700">Attributes:</span>{" "}
-            {JSON.stringify(material.attributes)}
-          </div>
-        )}
-        {user?.role === "admin" && (
-          <div className="mt-4 flex justify-end">
-            <button
-              onClick={() => {
-                setRecLotNumber("");
-                setRecSupplier("");
-                setRecQuantity("");
-                setRecCertNumber("");
-                setRecCertUrl("");
-                setRecNotes("");
-                setRecError("");
-                setShowReceiveForm(true);
-              }}
-              className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
-            >
-              Receive Lot
-            </button>
-          </div>
-        )}
-      </div>
+        }
+      />
 
-      {/* Lots Table */}
-      <div className="mb-6 rounded-lg bg-white shadow-sm">
-        <div className="border-b border-gray-200 px-6 py-4">
-          <h2 className="text-lg font-semibold text-gray-800">Lots ({lots.length})</h2>
-        </div>
-        {lots.length === 0 ? (
-          <div className="px-6 py-8 text-center text-sm text-gray-500">
-            No lots received yet.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-gray-100 text-gray-500">
-                  <th className="px-4 py-3 font-medium">Lot #</th>
-                  <th className="px-4 py-3 font-medium">Supplier</th>
-                  <th className="px-4 py-3 font-medium">Received</th>
-                  <th className="px-4 py-3 font-medium">Qty Received</th>
-                  <th className="px-4 py-3 font-medium">Qty Remaining</th>
-                  <th className="px-4 py-3 font-medium">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {lots.map((lot) => (
-                  <tr key={lot.id} className="border-b border-gray-50 hover:bg-gray-50">
-                    <td className="px-4 py-3 font-medium text-gray-800">{lot.lot_number}</td>
-                    <td className="px-4 py-3 text-gray-600">{lot.supplier_name || "—"}</td>
-                    <td className="px-4 py-3 text-gray-600">
-                      {lot.received_date ? new Date(lot.received_date).toLocaleDateString() : "—"}
-                    </td>
-                    <td className="px-4 py-3 text-gray-800">{lot.quantity_received}</td>
-                    <td className="px-4 py-3">
-                      <span className={`font-medium ${Number(lot.quantity_remaining) <= 0 ? "text-red-600" : "text-gray-800"}`}>
-                        {lot.quantity_remaining}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${lotStatusColors[lot.status] || "bg-gray-100 text-gray-700"}`}>
-                        {lot.status}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {/* Issue History */}
-      <div className="mb-6 rounded-lg bg-white shadow-sm">
-        <div className="border-b border-gray-200 px-6 py-4">
-          <h2 className="text-lg font-semibold text-gray-800">Issue History ({materialIssues.length})</h2>
-        </div>
-        {materialIssues.length === 0 ? (
-          <div className="px-6 py-8 text-center text-sm text-gray-500">
-            No material issued yet.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-gray-100 text-gray-500">
-                  <th className="px-4 py-3 font-medium">Date</th>
-                  <th className="px-4 py-3 font-medium">Lot #</th>
-                  <th className="px-4 py-3 font-medium">Quantity</th>
-                  <th className="px-4 py-3 font-medium">Issued By</th>
-                  <th className="px-4 py-3 font-medium">Notes</th>
-                </tr>
-              </thead>
-              <tbody>
-                {materialIssues.map((issue) => (
-                  <tr key={issue.id} className="border-b border-gray-50 hover:bg-gray-50">
-                    <td className="px-4 py-3 text-gray-600">
-                      {new Date(issue.issued_date).toLocaleDateString()}
-                    </td>
-                    <td className="px-4 py-3 font-medium text-gray-800">{issue.lot_number}</td>
-                    <td className="px-4 py-3 text-gray-800">{issue.quantity}</td>
-                    <td className="px-4 py-3 text-gray-600">{issue.issued_by_name}</td>
-                    <td className="px-4 py-3 text-gray-500">{issue.notes || "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {/* Receive Lot Modal */}
-      {showReceiveForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="w-full max-w-lg rounded-lg bg-white p-6 shadow-lg">
-            <h2 className="mb-4 text-lg font-bold text-gray-800">Receive Lot — {material.name}</h2>
-            <form onSubmit={handleReceiveLot} className="space-y-4">
-              <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700">Lot Number</label>
-                <input type="text" required value={recLotNumber}
-                  onChange={(e) => setRecLotNumber(e.target.value)}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
-                  placeholder="LOT-2026-001" />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="mb-1 block text-sm font-medium text-gray-700">Supplier</label>
-                  <input type="text" value={recSupplier}
-                    onChange={(e) => setRecSupplier(e.target.value)}
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
-                    placeholder="Metals Inc" />
-                </div>
-                <div>
-                  <label className="mb-1 block text-sm font-medium text-gray-700">Quantity</label>
-                  <input type="number" required min={0.01} step="any" value={recQuantity}
-                    onChange={(e) => setRecQuantity(e.target.value)}
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
-                    placeholder="500" />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="mb-1 block text-sm font-medium text-gray-700">Test Certificate #</label>
-                  <input type="text" value={recCertNumber}
-                    onChange={(e) => setRecCertNumber(e.target.value)}
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
-                    placeholder="Optional" />
-                </div>
-                <div>
-                  <label className="mb-1 block text-sm font-medium text-gray-700">Cert URL</label>
-                  <input type="url" value={recCertUrl}
-                    onChange={(e) => setRecCertUrl(e.target.value)}
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
-                    placeholder="https://…" />
-                </div>
-              </div>
-              <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700">Notes</label>
-                <input type="text" value={recNotes}
-                  onChange={(e) => setRecNotes(e.target.value)}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
-                  placeholder="Optional" />
-              </div>
-              {recError && <p className="text-sm text-red-600">{recError}</p>}
-              <div className="flex justify-end gap-3">
-                <button type="button" onClick={() => setShowReceiveForm(false)}
-                  className="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">Cancel</button>
-                <button type="submit" disabled={recSubmitting}
-                  className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">
-                  {recSubmitting ? "Receiving…" : "Receive Lot"}
-                </button>
-              </div>
-            </form>
-          </div>
+      {isLow && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          Stock is at or below the minimum level ({material.min_stock_level}). Consider receiving a new lot.
         </div>
       )}
+
+      {material.attributes && Object.keys(material.attributes).length > 0 && (
+        <Card>
+          <h3 className="mb-3 text-sm font-semibold text-slate-900">Attributes</h3>
+          <div className="flex flex-wrap gap-2">
+            {Object.entries(material.attributes).map(([k, v]) => (
+              <Badge key={k} variant="neutral">
+                {k}: {String(v)}
+              </Badge>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      <Tabs
+        value={activeTab}
+        onChange={setActiveTab}
+        tabs={[
+          { value: "lots", label: <span className="inline-flex items-center gap-1.5"><Layers className="h-4 w-4" aria-hidden />Lots ({lots.length})</span> },
+          { value: "issues", label: <span className="inline-flex items-center gap-1.5"><PackagePlus className="h-4 w-4" aria-hidden />Issue History ({issues.length})</span> },
+        ]}
+      />
+
+      {activeTab === "lots" && (
+        <Card
+          noPadding
+          title="Received Lots"
+          subtitle="Inventory lots for this material"
+          action={
+            isAdmin && (
+              <Button size="sm" variant="outline" onClick={() => setShowReceiveForm(true)} iconLeft={<Truck className="h-4 w-4" aria-hidden />}>
+                Receive Lot
+              </Button>
+            )
+          }
+        >
+          <Table
+            columns={lotColumns}
+            data={lots}
+            rowKey={(l) => l.id}
+            empty={
+              <EmptyState
+                icon={<Box className="h-5 w-5" aria-hidden />}
+                title="No lots received"
+                description={isAdmin ? "Receive the first lot for this material." : undefined}
+              />
+            }
+          />
+        </Card>
+      )}
+
+      {activeTab === "issues" && (
+        <Card
+          noPadding
+          title="Issue History"
+          subtitle="Material drawn from lots for production"
+        >
+          <Table
+            columns={issueColumns}
+            data={issues}
+            rowKey={(i) => i.id}
+            empty={
+              <EmptyState
+                icon={<PackagePlus className="h-5 w-5" aria-hidden />}
+                title="No material issued"
+                description="This material hasn't been issued to any work order yet."
+              />
+            }
+          />
+        </Card>
+      )}
+
+      <Modal
+        open={showReceiveForm}
+        onClose={() => setShowReceiveForm(false)}
+        title={`Receive Lot — ${material.name}`}
+        description="Register incoming material from a supplier"
+      >
+        <form onSubmit={handleReceiveLot} className="space-y-4">
+          <Field label="Lot Number" htmlFor="lot-number" required>
+            <Input id="lot-number" required value={recLotNumber} onChange={(e) => setRecLotNumber(e.target.value)} placeholder="LOT-2026-001" />
+          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Supplier" htmlFor="lot-supplier">
+              <Input id="lot-supplier" value={recSupplier} onChange={(e) => setRecSupplier(e.target.value)} placeholder="Metals Inc" />
+            </Field>
+            <Field label="Quantity" htmlFor="lot-qty" required>
+              <Input id="lot-qty" type="number" required min={0.01} step="any" value={recQuantity} onChange={(e) => setRecQuantity(e.target.value)} placeholder="500" />
+            </Field>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Test Certificate #" htmlFor="lot-cert">
+              <Input id="lot-cert" value={recCertNumber} onChange={(e) => setRecCertNumber(e.target.value)} placeholder="Optional" />
+            </Field>
+            <Field label="Cert URL" htmlFor="lot-cert-url">
+              <Input id="lot-cert-url" type="url" value={recCertUrl} onChange={(e) => setRecCertUrl(e.target.value)} placeholder="https://…" />
+            </Field>
+          </div>
+          <Field label="Notes" htmlFor="lot-notes">
+            <Input id="lot-notes" value={recNotes} onChange={(e) => setRecNotes(e.target.value)} placeholder="Optional" />
+          </Field>
+          {recError && <p className="text-sm text-red-600">{recError}</p>}
+          <div className="flex justify-end gap-3 pt-2">
+            <Button variant="outline" onClick={() => setShowReceiveForm(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={recSubmitting}>
+              {recSubmitting ? "Receiving…" : "Receive Lot"}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }
